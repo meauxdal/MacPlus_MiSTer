@@ -45,7 +45,21 @@ assign HDMI_FREEZE = 0;
 assign HDMI_BLACKOUT = 0;
 assign HDMI_BOB_DEINT = 0;
 
-wire [1:0] ar = status[8:7];
+wire [3:0] video_options = {status[12:11], status[8:7]};
+`ifdef MAC_TV525
+wire clk_tv525;
+// The OSD settings are written in clk_sys and consumed by video_freak.
+(* altera_attribute="-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS", preserve, dont_merge *) reg [3:0] video_options_meta=0, video_options_sync=0;
+always @(posedge clk_tv525) begin
+	video_options_meta <= video_options;
+	video_options_sync <= video_options_meta;
+end
+wire [1:0] ar = video_options_sync[1:0];
+wire [1:0] scale_mode = video_options_sync[3:2];
+`else
+wire [1:0] ar = video_options[1:0];
+wire [1:0] scale_mode = video_options[3:2];
+`endif
 video_freak video_freak
 (
 	.*,
@@ -56,7 +70,7 @@ video_freak video_freak
 	.ARY((!ar) ? 12'd171 : 12'd0),
 	.CROP_SIZE(0),
 	.CROP_OFF(0),
-	.SCALE(status[12:11])
+	.SCALE(scale_mode)
 );
 
 `include "build_id.v" 
@@ -322,7 +336,7 @@ hps_io #(.CONF_STR(CONF_STR), .VDNUM(VDNUM), .WIDE(1)) hps_io
 );
 
 `ifdef MAC_TV525
-wire clk_tv525, tv_pll_locked;
+wire tv_pll_locked;
 wire [23:0] tv_rgb;
 wire tv_hs, tv_vs, tv_de, tv_field;
 wire [1:0] tv_filter_mode = status[27:26] == 2'd0 ? 2'd2 :

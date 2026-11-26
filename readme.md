@@ -77,7 +77,7 @@ At 8 MHz with the 68000, the core runs at the speed of a real machine: the CPU c
 
 The core outputs the Mac's own 512x342 picture at the real 22.25 kHz / 60.15 Hz, and the MiSTer scaler sizes it for the display. Scale set to V-Integer gives a sharp 3x picture on a 1080p display. A VGA monitor that cannot sync to 22 kHz needs `vga_scaler=1` in the `[MacPlus]` section of MiSTer.ini.
 
-An optional 480i TV output build is available as `MacPlus_TV525.qpf`. It uses the MiSTer DDRAM frame store to generate a 525-line interlaced output; its Video page includes the Strong, Mild and Off deflicker choices. The standard `MacPlus.qpf` build retains the native Macintosh raster. The TV525 build is experimental and has not yet been built or qualified on hardware.
+Open `MacPlus_TV525.qpf` for the experimental 480i build. It uses the same core as `MacPlus.qpf`, with a 525-line interlaced output backed by MiSTer DDRAM. The Video page offers Strong, Mild and Off deflicker settings. Quartus writes the TV525 build to `output_files_tv525`. Hardware qualification is pending.
 
 ## Memory
 

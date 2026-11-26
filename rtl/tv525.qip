@@ -1,0 +1,15 @@
+foreach file {
+    tv525_pipeline.sv
+    tv525_video.sv
+    tv525_timing.sv
+    tv_buffered_canvas.sv
+    tv_video_capture.sv
+    tv_capture_fifo.sv
+    tv_frame_store.sv
+    tv_deflicker.sv
+    tv_ddram_bridge.sv
+} {
+    set_global_assignment -name SYSTEMVERILOG_FILE [file join $::quartus(qip_path) $file]
+}
+set_global_assignment -name VERILOG_FILE [file join $::quartus(qip_path) pll_tv.v]
+set_global_assignment -name SDC_FILE [file join $::quartus(qip_path) tv525.sdc]
