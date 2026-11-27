@@ -15,7 +15,7 @@ After a few seconds, the floppy disk icon should appear. Open the on-screen disp
 
 ## Models
 
-The "Model" entry in the on-screen display selects Plus, SE, 512K, 128K or 512Ke. The selection takes effect on "Reset & Apply CPU+Memory".
+The "Model" entry in the on-screen display selects Plus, SE, 512K, 128K or 512Ke. The selection takes effect on "Apply and reset".
 
 | Model | ROM file | ROM | RAM | Floppy drive | SCSI |
 | --- | --- | --- | --- | --- | --- |
@@ -43,7 +43,7 @@ Official system disk images are available from an archived Apple support page [h
 
 The MacPlus core supports SCSI hard drive images up to 2GB (HFS) in size, with a .vhd or .img extension. The core currently implements only a subset of the SCSI commands. This is sufficient to read and write the disk, to boot from it, and to format it using the setup tools that come with System 6.0.8.
 
-Two SCSI hard disks are supported, at SCSI IDs 6 and 5. The images to be used are selected from the "Mount SCSI-6" and "Mount SCSI-5" entries in the on-screen display (.img or .vhd). Copy the boot.vhd to MacPlus folder and it will be automatically mounted at start. The format of the disk image is the same as the one used by the SCSI2SD project, documented [here](http://www.codesrc.com/mediawiki/index.php?title=HFSFromScratch).
+Two SCSI hard disks are supported, at SCSI IDs 6 and 5. The images to be used are selected from the "SCSI disk (ID 6)" and "SCSI disk (ID 5)" entries in the on-screen display (.img or .vhd). Copy the boot.vhd to MacPlus folder and it will be automatically mounted at start. The format of the disk image is the same as the one used by the SCSI2SD project, documented [here](http://www.codesrc.com/mediawiki/index.php?title=HFSFromScratch).
 
 It has been tested that System 6.0.8 can format the SCSI disk, as well as doing a full installation from floppy disk to the harddisk. However, keep in mind the core is an early work in progress and expect data loss when working with HDD images.
 
@@ -53,13 +53,13 @@ A tool to create harddisk images (with working SCSI driver and partition table) 
 
 ## Apple HD20 support
 
-An Apple HD20, the hard disk that connects to the external floppy port, is selected from the "Mount HD20" entry and takes the same .img or .vhd images as the SCSI disks. A floppy drive can be daisy-chained behind it, so the internal floppy, the HD20 and the external floppy are all usable at once. Capacity is not limited to the original's 20MB.
+An Apple HD20, the hard disk that connects to the external floppy port, is selected from the "HD20" entry and takes the same .img or .vhd images as the SCSI disks. A floppy drive can be daisy-chained behind it, so the internal floppy, the HD20 and the external floppy are all usable at once. Capacity is not limited to the original's 20MB.
 
 A Plus or 512Ke boots from the HD20 directly. A 512K needs Apple's "Hard Disk 20" startup floppy, and a 128K cannot use the drive. With an HD20 mounted, a System without the HD20 driver cannot reach the external floppy, as on real hardware.
 
 ## CD-ROM support
 
-A SCSI CD-ROM drive at ID 3 is selected from the "Mount CD-ROM" entry. ISO, TOAST, CUE/BIN and CHD images are accepted. The Mac cannot boot from CD; System 6 and 7 need Apple's CD-ROM driver installed on a hard disk before a disc will mount. Setting "CD-ROM Drive" to Disabled removes the drive from the SCSI bus.
+A SCSI CD-ROM drive at ID 3 is selected from the "CD-ROM (ID 3)" entry. ISO, TOAST, CUE/BIN and CHD images are accepted. The Mac cannot boot from CD; System 6 and 7 need Apple's CD-ROM driver installed on a hard disk before a disc will mount. Setting "CD-ROM drive" to Disabled removes the drive from the SCSI bus.
 
 Audio tracks play through the core's audio output, mixed with the Mac's own sound, from CUE/BIN or CHD images. "CD Volume" sets the drive's own output level.
 
@@ -69,7 +69,7 @@ CD-ROM support needs a Main_MiSTer that knows about the MacPlus CD-ROM slot; the
 
 The CPU speed can be adjusted to 8 MHz (original speed) or 16 MHz. This port implements a workaround to allow booting from SCSI when using the 16 MHz configuration.
 
-The CPU model can be set to 68000 (the cycle-accurate fx68k), 68010 or 68020 (TG68K, which is not cycle-accurate). Changing the model takes effect on "Reset & Apply CPU+Memory".
+The CPU model can be set to 68000 (the cycle-accurate fx68k), 68010 or 68020 (TG68K, which is not cycle-accurate). Changing the model takes effect on "Apply and reset".
 
 At 8 MHz with the 68000, the core runs at the speed of a real machine: the CPU clock is 7.8336 MHz and bus accesses take the wait states of a real Plus or SE, including video's share of RAM. 16 MHz and the 68010/68020 keep the previous, faster timing.
 

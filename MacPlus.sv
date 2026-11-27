@@ -76,22 +76,22 @@ video_freak video_freak
 `include "build_id.v" 
 localparam CONF_STR = {
 	"MACPLUS;UART115200;",
-	"S2,DSKIM*MO*,Mount Pri Floppy;",
-	"S3,DSKIM*MO*,Mount Sec Floppy;",
+	"S2,DSKIM*MO*,Floppy 1;",
+	"S3,DSKIM*MO*,Floppy 2;",
 	// acts like a disk's write-protect tab. 
 	// Sampled at insert; toggling it only affects the next mount
 	"O9,Floppy Write Protect,Off,On;",
 	"-;",
 	// D0: greyed out on a model with no SCSI bus (status_menumask bit 0)
-	"D0SC0,IMGVHD,Mount SCSI-6;",
-	"D0SC1,IMGVHD,Mount SCSI-5;",
+	"D0SC0,IMGVHD,SCSI disk (ID 6);",
+	"D0SC1,IMGVHD,SCSI disk (ID 5);",
 	// SCSI ID 3: data CDs and audio CDs alike. CUE/BIN/CHD/TOAST are
 	// flattened host-side by Main_MiSTer's support/mac to 2048-byte sectors;
 	// audio tracks are played by rtl/cd_audio.sv. The extension list must
 	// match MacLC.sv's.
-	"D0SC4,ISOTO*CUEBINCHD,Mount CD;",
+	"D0SC4,ISOTO*CUEBINCHD,CD-ROM (ID 3);",
 	// Apple HD20 on the external floppy port, a hard disk image like SCSI
-	"SC5,IMGVHD,Mount HD20;",
+	"SC5,IMGVHD,HD20;",
 	"-;",
 	// Model, CPU and Memory are sampled at reset; Speed applies live.
 	// Three bits for five models.
@@ -114,13 +114,12 @@ localparam CONF_STR = {
 	"P2,Advanced;",
 	"P2-;",
 	// the 256 PRAM bytes, kept across core loads (PRAM image block below);
-	// MacLC.sv has the same slot
 	"P2SC6,NVR,PRAM image;",
 	// bit 20 has never been used: a momentary option on a bit an old saved
 	// config left set would fire at every core load
 	"P2RK,Clear PRAM and reset;",
 	"P2-;",
-	"D0P2OI,CD Drive,Enabled,Disabled;",
+	"D0P2OI,CD-ROM drive,Enabled,Disabled;",
 	// index 0 = Full: `status` defaults to zero. Independent of the Mac's own
 	// volume, as the drive's knob was
 	"D0P2OFG,CD Volume,Full,3/4,1/2,Off;",
@@ -133,10 +132,8 @@ localparam CONF_STR = {
 	"P2OH,Swap Alt/Win keys,No,Yes;",
 	"-;",
 
-	// shown while Model, CPU or Memory differ from what the last reset
-	// latched (status_menumask bit 2, as in MacLC.sv)
 	"h2-,Changes pending;",
-	"R0,Reset & Apply CPU+Memory;",
+	"R0,Apply and reset;",
 
 	// Menu pages only regroup the items; every status bit is unchanged, so
 	// saved settings carry over without a config version bump.
@@ -520,8 +517,8 @@ mac_model mac_model_menu
 //   clear (OSD): zero PRAM and the image, then restart the Mac, which
 //         finds no $A8 validity byte (nor 'NuMc' in XPRAM) and writes
 //         its defaults. The Mac stays in reset until the zeros are saved.
-// The sector streams straight to and from the RTC's second RAM port, so
-// there is no staging buffer.
+// Stage incoming words until the sector completes, then copy the 256 PRAM
+// bytes to the RTC. Saves read directly from the RTC's second RAM port.
 
 localparam VD_PRAM = 6;
 
@@ -529,12 +526,10 @@ wire       pram_ack = sd_ack[VD_PRAM];
 reg        pram_sd_rd = 0, pram_sd_wr = 0;
 assign     sd_lba[VD_PRAM] = 0;
 
-// RTC host port. A load writes each received word as two bytes on
-// consecutive clocks; otherwise the port alternates between the two bytes
-// of the word at sd_buff_addr, so sd_buff_din follows the address within
-// three clocks (hps_io holds it far longer between words).
-reg        pram_ld_we = 0, pram_ld_hi = 0;
-reg  [7:0] pram_ld_addr, pram_ld_data, pram_ld_next;
+// For saves, alternate the two RTC bytes of the word at sd_buff_addr.
+// hps_io holds the address long enough for both registered reads.
+reg        pram_ld_we = 0;
+reg  [7:0] pram_ld_addr, pram_ld_data;
 reg        pram_rd_ph = 0, pram_rd_ph_d = 0;
 reg  [7:0] pram_rd_lo, pram_rd_hi;
 wire [7:0] pram_host_dout;
@@ -543,30 +538,49 @@ wire [7:0] pram_host_addr = pram_ld_we ? pram_ld_addr : {sd_buff_addr[6:0], pram
 assign     sd_buff_din[VD_PRAM] = {pram_rd_hi, pram_rd_lo};
 
 localparam [2:0] P_IDLE = 0, P_LD_RD = 1, P_LD_KICK = 2, P_LD_DAT = 3,
-                 P_SV_WR = 4, P_SV_DAT = 5, P_CLR = 6;
+                 P_SV_WR = 4, P_SV_DAT = 5, P_CLR = 6, P_LD_CPY = 7;
 reg  [2:0] pram_st = P_IDLE;
-reg        pram_ena = 0;            // a loaded image takes saves
+reg        pram_ena = 0;            // the selected image can be saved
+reg        pram_image_mounted = 0;
+reg        pram_copy_stale = 0;
+reg        pram_sector_complete = 0;
 reg        pram_dirty = 0;          // the Mac wrote PRAM since the last save
 reg        pram_load_pending = 0, pram_save_pending = 0;
 reg        pram_mount_deferred = 0; // OSD mount waiting for the next reset
 reg        pram_clr_pending = 0, pram_clearing = 0, old_clr = 0;
 reg  [7:0] pram_cnt;
 reg        old_pack = 0, old_osd = 0, old_pmnt = 0;
+reg        old_n_reset = 0, pram_session_started = 0;
+wire       pram_mount = img_mounted[VD_PRAM] && !old_pmnt;
+wire       pram_clear_req = status[20] && !old_clr;
 reg [25:0] pram_settle = 0;         // save timer, restarts on every write
 reg [24:0] osd_recent = 0;          // OSD open, or closed under ~1 s ago
 reg [24:0] pram_wd = 0;             // ~1 s watchdog per SD request
 reg  [1:0] pram_try = 0;
 
 assign pram_hold = pram_load_pending | pram_clr_pending | pram_clearing |
-                   (pram_st == P_LD_RD) |
-                   (pram_st == P_LD_KICK) | (pram_st == P_LD_DAT);
+                   pram_ld_we | (pram_st == P_LD_RD) | (pram_st == P_LD_KICK) |
+                   (pram_st == P_LD_DAT) | (pram_st == P_LD_CPY);
+
+reg [15:0] pram_sector [0:127];
+reg [15:0] pram_sector_q;
+wire [7:0] pram_next_byte = pram_cnt + 1'd1;
+// Prefetch the following word while copying the current word's high byte.
+wire [6:0] pram_sector_addr = pram_st == P_LD_CPY ? pram_next_byte[7:1] : 7'd0;
+wire       pram_sector_we = !pram_mount && (pram_st == P_LD_RD || pram_st == P_LD_DAT) &&
+                            pram_ack && sd_buff_wr && sd_buff_addr < 13'd128;
+always @(posedge clk_sys) begin
+	if (pram_sector_we) pram_sector[sd_buff_addr[6:0]] <= sd_buff_dout;
+	pram_sector_q <= pram_sector[pram_sector_addr];
+end
 
 always @(posedge clk_sys) begin
 	old_pack <= pram_ack;
 	old_osd  <= OSD_STATUS;
 	old_pmnt <= img_mounted[VD_PRAM];
 	old_clr  <= status[20];
-	if (status[20] && !old_clr) pram_clr_pending <= 1;
+	old_n_reset <= n_reset;
+	if (n_reset) pram_session_started <= 1;
 
 	// read side of the host port
 	pram_rd_ph   <= ~pram_rd_ph;
@@ -574,22 +588,9 @@ always @(posedge clk_sys) begin
 	if (pram_rd_ph_d) pram_rd_hi <= pram_host_dout;
 	else              pram_rd_lo <= pram_host_dout;
 
-	// load side: low byte on the strobe, high byte the clock after
 	pram_ld_we <= 0;
-	if ((pram_st == P_LD_RD || pram_st == P_LD_DAT) && pram_ack && sd_buff_wr &&
-	    sd_buff_addr < 13'd128) begin
-		pram_ld_we   <= 1;
-		pram_ld_addr <= {sd_buff_addr[6:0], 1'b0};
-		pram_ld_data <= sd_buff_dout[7:0];
-		pram_ld_next <= sd_buff_dout[15:8];
-		pram_ld_hi   <= 1;
-	end
-	else if (pram_ld_hi) begin
-		pram_ld_we   <= 1;
-		pram_ld_addr <= {pram_ld_addr[7:1], 1'b1};
-		pram_ld_data <= pram_ld_next;
-		pram_ld_hi   <= 0;
-	end
+	// hps_io sends each sector's words in ascending address order.
+	if (pram_sector_we && sd_buff_addr == 13'd127) pram_sector_complete <= 1;
 
 	// A file picked in the OSD shows up just after the OSD closes, hence
 	// osd_recent.
@@ -606,37 +607,63 @@ always @(posedge clk_sys) begin
 	end
 	if (OSD_STATUS && !old_osd) pram_save_pending <= 1;
 
-	if (img_mounted[VD_PRAM] && !old_pmnt) begin
+	if (pram_mount) begin
+		pram_image_mounted <= (img_size != 0);
+		if (pram_st == P_LD_CPY) pram_copy_stale <= 1;
 		pram_ena <= 0;
 		pram_mount_deferred <= 0;
+		pram_load_pending <= 0;
 		pram_save_pending <= 0;
 		if (img_size != 0) begin
-			if (OSD_STATUS || osd_recent) pram_mount_deferred <= 1;
-			else                          pram_load_pending <= 1;
+			if ((pram_session_started || n_reset) && (OSD_STATUS || osd_recent))
+				pram_mount_deferred <= 1;
+			else
+				pram_load_pending <= 1;
 		end
 	end
-	else if (pram_mount_deferred && !n_reset) begin
+	else if (pram_mount_deferred && old_n_reset && !n_reset) begin
 		pram_mount_deferred <= 0;
 		pram_load_pending <= 1;
 	end
 
-	case (pram_st)
+	if (pram_clear_req) begin
+		pram_clr_pending <= 1;
+		pram_mount_deferred <= 0;
+		pram_load_pending <= 0;
+		pram_save_pending <= 0;
+	end
+
+	// Main changes slot ownership at mount. Drop superseded requests,
+	// but finish a complete sector's copy once it has started.
+	if (pram_mount && pram_st != P_CLR && pram_st != P_LD_CPY) begin
+		pram_sd_rd <= 0;
+		pram_sd_wr <= 0;
+		pram_wd <= 0;
+		pram_st <= P_IDLE;
+	end
+	else case (pram_st)
 	P_IDLE: begin
 		pram_clearing <= 0;
 		if (pram_clr_pending) begin
 			pram_clr_pending <= 0;
+			pram_mount_deferred <= 0;
+			pram_load_pending <= 0;
+			pram_save_pending <= 0;
+			pram_ena <= pram_image_mounted;
 			pram_clearing <= 1;
 			pram_cnt <= 0;
+			pram_wd <= 0;
 			pram_st <= P_CLR;
 		end
-		else if (pram_load_pending) begin
+		else if (pram_load_pending && !pram_ack && !pram_clear_req) begin
 			pram_load_pending <= 0;
 			pram_sd_rd <= 1;
 			pram_wd <= 0;
 			pram_try <= 0;
+			pram_sector_complete <= 0;
 			pram_st <= P_LD_RD;
 		end
-		else if (pram_save_pending) begin
+		else if (pram_save_pending && !pram_ack && !pram_clear_req) begin
 			pram_save_pending <= 0;
 			if (pram_ena && pram_dirty) begin
 				pram_dirty <= 0;            // writes during the save re-dirty
@@ -645,22 +672,36 @@ always @(posedge clk_sys) begin
 				pram_st <= P_SV_WR;
 			end
 		end
+		else if (pram_ack && (pram_load_pending || pram_save_pending)) begin
+			// An abandoned ACK must not hold a pending load in reset.
+			if (&pram_wd) begin
+				pram_load_pending <= 0;
+				pram_save_pending <= 0;
+			end
+			else pram_wd <= pram_wd + 1'd1;
+		end
 	end
 
 	P_CLR: begin
 		pram_ld_we   <= 1;
 		pram_ld_addr <= pram_cnt;
 		pram_ld_data <= 0;
-		pram_cnt <= pram_cnt + 1'd1;
-		if (&pram_cnt) begin
-			if (pram_ena) begin
-				pram_dirty <= 0;
-				pram_sd_wr <= 1;
-				pram_wd <= 0;
-				pram_st <= P_SV_WR;
-			end
-			else pram_st <= P_IDLE;
+		if (!(&pram_cnt)) pram_cnt <= pram_cnt + 1'd1;
+		else if (!pram_ena || pram_mount) begin
+			pram_dirty <= 0;
+			pram_st <= P_IDLE;
 		end
+		else if (!pram_ack) begin
+			pram_dirty <= 0;
+			pram_sd_wr <= 1;
+			pram_wd <= 0;
+			pram_st <= P_SV_WR;
+		end
+		else if (&pram_wd) begin
+			pram_dirty <= 1;
+			pram_st <= P_IDLE;
+		end
+		else pram_wd <= pram_wd + 1'd1;
 	end
 
 	// The HPS is busiest at core start (ROM, every slot mounting): re-kick
@@ -687,12 +728,27 @@ always @(posedge clk_sys) begin
 	end
 	P_LD_DAT:
 		if (old_pack && !pram_ack) begin
-			pram_ena <= 1;
-			pram_dirty <= 0;
-			pram_st <= P_IDLE;
+			if (pram_sector_complete) begin
+				pram_cnt <= 0;
+				pram_copy_stale <= 0;
+				pram_st <= P_LD_CPY;
+			end
+			else pram_st <= P_IDLE;
 		end
 		else if (&pram_wd) pram_st <= P_IDLE;
 		else pram_wd <= pram_wd + 1'd1;
+
+	P_LD_CPY: begin
+		pram_ld_we   <= 1;
+		pram_ld_addr <= pram_cnt;
+		pram_ld_data <= pram_cnt[0] ? pram_sector_q[15:8] : pram_sector_q[7:0];
+		pram_cnt <= pram_next_byte;
+		if (&pram_cnt) begin
+			pram_dirty <= 0;
+			if (!pram_copy_stale && !pram_mount) pram_ena <= 1;
+			pram_st <= P_IDLE;
+		end
+	end
 
 	P_SV_WR:
 		if (pram_ack) begin
@@ -1243,7 +1299,7 @@ wire        ldr_int_is_moof,  ldr_ext_is_moof;
 floppy_loader ldr_int
 (
 	.clk_sys(clk_sys),
-	.reset(!pll_locked), // power-up only - a Mac "Reset & Apply" must not abort an in-flight mount
+	.reset(!pll_locked), // power-up only - "Apply and reset" must not abort an in-flight mount
 
 	.img_mounted(img_mounted[2]),
 	.img_size(img_size),
