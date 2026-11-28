@@ -36,6 +36,8 @@ module floppy_loader
 	// the image is a MOOF bitstream (floppy_moof.v plays it), latched with
 	// `done`; its INFO write-protect flag also sets readonly_latched
 	output reg          is_moof,
+	output reg          is_dc42,
+	output reg          has_tags,
 	output              busy
 );
 
@@ -54,6 +56,9 @@ assign busy = (state != IDLE);
 reg [15:0] buf_mem [0:255];
 reg [15:0] buf_rd;
 always @(posedge clk_sys) buf_rd <= buf_mem[word_idx];
+wire capture = (state == SD_WAIT_ACK || state == SD_WAIT_DONE) && sd_buff_wr && sd_ack;
+always @(posedge clk_sys)
+	if (capture) buf_mem[sd_buff_addr] <= {sd_buff_dout[7:0], sd_buff_dout[15:8]};
 
 reg  [7:0] word_idx;   // 0..255 within the current sector
 reg [12:0] sector;     // sector index within the image (up to 4096)
@@ -61,10 +66,16 @@ reg [12:0] nsect;      // total sectors, latched at mount
 
 // latch every mount request; one arriving during a drain must not be dropped
 reg mount_pending;
+reg [63:0] pending_size;
+reg pending_readonly;
+wire start_mount = state == IDLE && mount_pending && !img_mounted && !sd_ack && !wr_ack;
 always @(posedge clk_sys) begin
 	if (reset) mount_pending <= 1'b0;
-	else if (img_mounted && img_size != 0) mount_pending <= 1'b1;
-	else if (state == IDLE && mount_pending) mount_pending <= 1'b0;
+	else if (img_mounted) begin
+		mount_pending <= 1'b1;
+		pending_size <= img_size;
+		pending_readonly <= img_readonly;
+	end else if (start_mount) mount_pending <= 1'b0;
 end
 
 // medium sniff: volume size from the Master Directory Block in sector 2
@@ -75,9 +86,14 @@ localparam [15:0] MDB_SIG_HFS = 16'h4244;
 localparam [23:0] SIDEDNESS_THRESHOLD = 24'd1200;
 
 wire [15:0] mdb_word = {sd_buff_dout[7:0], sd_buff_dout[15:8]}; // as staged above
-wire        mdb_wr   = (state == SD_WAIT_DONE) && sd_buff_wr && sd_ack &&
-                       (sector == 13'd2);
-wire        sniff_rst = reset || (state == IDLE && mount_pending); // this mount's first cycle
+wire        mdb_wr   = capture && sector == 13'd2;
+wire dc42_valid, dc42_tags;
+wire [7:0] dc42_format;
+wire [31:0] dc42_data_bytes;
+wire dc42_gcr = dc42_valid && dc42_format <= 8'd1;
+wire        sniff_rst = reset || start_mount;
+
+wire [7:0] mdb_idx = sd_buff_addr - (dc42_gcr ? 8'd42 : 8'd0);
 
 reg [15:0] mdb_sig;     // word 0:      drSigWord
 reg [15:0] mdb_nalbk;   // word 9:      drNmAlBlks
@@ -88,7 +104,7 @@ reg        mdb_seen;    // sector 2 went by, so the four words above are this im
 always @(posedge clk_sys) begin
 	if (sniff_rst) mdb_seen <= 1'b0;
 	else if (mdb_wr) begin
-		case (sd_buff_addr)
+		case (mdb_idx)
 		8'd0:  mdb_sig    <= mdb_word;
 		8'd9:  mdb_nalbk  <= mdb_word;
 		8'd10: mdb_absz_h <= mdb_word;
@@ -116,7 +132,7 @@ always @(posedge clk_sys) begin
 		mul_busy   <= 1'b0;
 		vol_blocks <= 24'd0;
 	end
-	else if (mdb_wr && sd_buff_addr == 8'd11) begin
+	else if (mdb_wr && mdb_idx == 8'd11) begin
 		vol_blocks <= 24'd0;
 		mul_cand   <= {8'd0, mdb_nalbk};
 		mul_mult   <= mdb_word[15:9];
@@ -135,8 +151,13 @@ end
 // MOOF sniff: the 8-byte signature "MOOF" FF 0A 0D 0A, then INFO at byte 20
 // (+1 disk type: 1 = 400K GCR, 2 = 800K GCR; +2 write protected). Words
 // arrive little-endian: the low byte is the even file offset.
-wire       sig_wr = (state == SD_WAIT_DONE) && sd_buff_wr && sd_ack &&
-                    (sector == 13'd0);
+wire sig_wr = capture && sector == 13'd0;
+dc42_header disk_header (
+	.clk(clk_sys), .clear(sniff_rst),
+	.write_word(sig_wr && sd_buff_addr < 8'd42),
+	.word_addr(sd_buff_addr), .word_data(sd_buff_dout), .file_size(loaded_size),
+	.valid(dc42_valid), .has_tags(dc42_tags), .disk_format(dc42_format), .data_bytes(dc42_data_bytes)
+);
 reg  [3:0] sig_ok;     // one bit per signature word
 reg  [7:0] moof_type;
 reg        moof_wp;    // INFO write protected: the disk's tab was locked
@@ -163,9 +184,13 @@ always @(posedge clk_sys) begin
 	if (reset) begin
 		media_ds <= 1'b1;
 		is_moof  <= 1'b0;
+		is_dc42 <= 1'b0;
+		has_tags <= 1'b0;
 	end
 	else if (state == DONE_PULSE) begin
 		is_moof  <= moof_seen;
+		is_dc42 <= dc42_gcr;
+		has_tags <= dc42_gcr && dc42_tags;
 		media_ds <= moof_seen ? (moof_type == 8'd2) :
 		            (!mdb_ok || (vol_blocks > SIDEDNESS_THRESHOLD));
 	end
@@ -180,13 +205,13 @@ always @(posedge clk_sys) begin
 		wr_req  <= 1'b0;
 	end else begin
 		case (state)
-		IDLE: if (mount_pending) begin
-			loaded_size      <= img_size;
-			readonly_latched <= img_readonly;
+		IDLE: if (start_mount && pending_size != 0) begin
+			loaded_size      <= pending_size;
+			readonly_latched <= pending_readonly;
 			// whole 512-byte blocks, rounding up (a MOOF ends with a
 			// META chunk of any length); the slot holds 2MB
-			nsect            <= (img_size >= 64'h200000) ? 13'd4096 :
-			                    img_size[21:9] + (img_size[8:0] != 9'd0);
+			nsect            <= (pending_size >= 64'h200000) ? 13'd4096 :
+			                    pending_size[21:9] + (pending_size[8:0] != 9'd0);
 			sector           <= 13'd0;
 			state            <= SD_ASSERT;
 		end
@@ -197,22 +222,24 @@ always @(posedge clk_sys) begin
 			state  <= SD_WAIT_ACK;
 		end
 
-		SD_WAIT_ACK: if (sd_ack) state <= SD_WAIT_DONE;
+		SD_WAIT_ACK: if (sd_ack) begin
+			sd_rd <= 1'b0;
+			state <= SD_WAIT_DONE;
+		end
 
 		SD_WAIT_DONE: begin
-			// byte-swap as the ROM download path does; the read side expects it
-			if (sd_buff_wr && sd_ack) buf_mem[sd_buff_addr] <= {sd_buff_dout[7:0], sd_buff_dout[15:8]};
 			if (!sd_ack) begin
 				sd_rd    <= 1'b0;
 				word_idx <= 8'd0;
-				state    <= DRAIN_FETCH;
+				state    <= (mount_pending || img_mounted) ? IDLE : DRAIN_FETCH;
 			end
 		end
 
 		// one cycle for the registered buf_rd to catch up with word_idx
 		DRAIN_FETCH: state <= DRAIN_ASSERT;
 
-		DRAIN_ASSERT: begin
+		DRAIN_ASSERT: if (mount_pending || img_mounted) state <= IDLE;
+		else if (!wr_ack) begin
 			wr_addr <= {sector, 9'd0} + {word_idx, 1'b0};
 			wr_data <= buf_rd;
 			wr_req  <= 1'b1;
@@ -234,9 +261,10 @@ always @(posedge clk_sys) begin
 		end
 
 		DONE_PULSE: begin
-			done  <= 1'b1;
+			done  <= !mount_pending && !img_mounted;
 			// a MOOF captured from a locked disk stays locked
-			if (moof_seen && moof_wp) readonly_latched <= 1'b1;
+			if ((moof_seen && moof_wp) || dc42_gcr) readonly_latched <= 1'b1;
+			if (dc42_gcr) loaded_size <= {32'd0, dc42_data_bytes};
 			state <= IDLE;
 		end
 

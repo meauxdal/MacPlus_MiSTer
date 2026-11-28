@@ -51,6 +51,7 @@ module iwm
 	input [1:0] insertDisk,
 	output [1:0] diskEject,
 	input [1:0] img800k,    // mounted file is 819,200 bytes: see floppy.v's port comment
+	input [1:0] diskTags,
 	input drive800k,        // drive mechanism: see floppy.v's port comment
 	input [1:0] mediaSides, // what the medium said at mount: see floppy.v
 	input [1:0] moof,       // the image is a MOOF bitstream: see floppy_moof.v
@@ -198,6 +199,7 @@ module iwm
 		.newByteReady(newByteReadyInt),
 		.insertDisk(insertDisk[0]),
 		.img800k(img800k[0]),
+		.diskTags(diskTags[0]),
 		.drive800k(drive800k),
 		.mediaSides(mediaSides[0]),
 		.moof(moof[0]),
@@ -247,6 +249,7 @@ module iwm
 		.newByteReady(newByteReadyExt),
 		.insertDisk(insertDisk[1]),
 		.img800k(img800k[1]),
+		.diskTags(diskTags[1]),
 		.drive800k(drive800k),
 		.mediaSides(mediaSides[1]),
 		.moof(moof[1]),
