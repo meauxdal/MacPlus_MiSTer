@@ -21,6 +21,10 @@ set_global_assignment -name VERILOG_FILE rtl/scc.v
 set_global_assignment -name VERILOG_FILE rtl/uart/txuart.v
 set_global_assignment -name VERILOG_FILE rtl/uart/rxuart.v
 set_global_assignment -name VERILOG_FILE rtl/iwm.v
+set_global_assignment -name VERILOG_FILE rtl/fdhd_swim.v
+set_global_assignment -name VERILOG_FILE rtl/fdhd_floppy.v
+set_global_assignment -name VERILOG_FILE rtl/fdhd_moof.v
+set_global_assignment -name VERILOG_FILE rtl/mfm_track_encoder.v
 set_global_assignment -name VERILOG_FILE rtl/dcd.v
 set_global_assignment -name VERILOG_FILE rtl/dcd_link.v
 set_global_assignment -name VERILOG_FILE rtl/dcd_disk.v

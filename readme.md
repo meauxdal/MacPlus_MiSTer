@@ -21,6 +21,7 @@ The "Model" entry in the on-screen display selects Plus, SE, 512K, 128K or 512Ke
 | --- | --- | --- | --- | --- | --- |
 | Plus | boot0.rom | 128K | 1MB or 4MB | 800K double-sided | yes |
 | SE | boot1.rom | 256K | 1MB or 4MB | 800K double-sided | yes |
+| SE FDHD | boot3.rom | 256K | 1MB or 4MB | 1.44 MB SuperDrive | yes |
 | 512Ke | boot0.rom | 128K | 512K | 800K double-sided | no |
 | 512K | boot2.rom | 64K | 512K | 400K single-sided | no |
 | 128K | boot2.rom | 64K | 128K | 400K single-sided | no |
@@ -31,9 +32,11 @@ The "Memory" option applies to the Plus and SE only; the SCSI, CD-ROM and CD Vol
 
 Internal and external floppy disk drives are both supported. The first and second entries in the OSD correspond to the internal and external floppy disk drives, respectively.
 
-Floppy disk images need to be in raw disk format (a.k.a. DiskDup format) with a .dsk extension. Single-sided 400k disk images must be exactly 409,600 bytes in size. Double-sided 800k disk images must be exactly 819,200 bytes in size.  Disk Copy 4.2 files are not currently supported. They are largely the same as raw disk format, but include an additional 84-byte header. A tool to convert DC42 format to dsk is available [here](https://www.bigmessowires.com/2013/12/16/macintosh-diskcopy-4-2-floppy-image-converter/).
+For SE FDHD, supply a 256 KiB SE FDHD ROM as `boot3.rom` in the MacPlus folder. Select **SE FDHD** and reset the core. Use System 6.0.3 or newer. The SE FDHD controller provides read-only floppy access and leaves HD20 unavailable.
 
-Floppy disk images are writable by default. Setting "Floppy Write Protect" to On write-protects disks inserted afterwards, like sliding a disk's write-protect tab; a disk that is already mounted keeps the state it was inserted with. An image marked read-only on the SD card, or a MOOF whose own write-protect flag is set, stays write-protected either way. Disks can be erased and reformatted from the Mac (Special > Erase Disk), One-Sided or Two-Sided; an 800k image erased One-Sided becomes a 400k volume.
+The floppy slots accept 400 KB and 800 KB GCR images. Use raw sector images, read-only Disk Copy 4.2, or MOOF bitstreams up to 4 MiB. SE FDHD also accepts 720 KB and 1.44 MB raw or Disk Copy 4.2 images, and 1.44 MB MFM MOOFs.
+
+With the IWM models, floppy disk images are writable by default. Setting "Floppy Write Protect" to On write-protects disks inserted afterwards, like sliding a disk's write-protect tab; a disk that is already mounted keeps the state it was inserted with. An image marked read-only on the SD card, or a MOOF whose own write-protect flag is set, stays write-protected either way. Disks can be erased and reformatted from the Mac (Special > Erase Disk), One-Sided or Two-Sided; an 800k image erased One-Sided becomes a 400k volume.
 
 Floppy disk images cannot be loaded while the Mac accesses a floppy disk. Thus, it's recommended to wait for the desktop to appear until a second floppy can be inserted. Before loading a different disk image, it's recommended to eject the previously inserted disk image from within the OS.
 

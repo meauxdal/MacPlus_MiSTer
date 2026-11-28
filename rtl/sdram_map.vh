@@ -12,11 +12,11 @@
 `define SDRAM_DISK_BASE    25'h0200000
 
 // Boot ROMs: four 512KB slots, boot0..boot3, slot N at N * 512KB.
-`define SDRAM_ROM_BASE     25'h0400000
+`define SDRAM_ROM_BASE     25'h0600000
 
 // Byte offsets of each floppy image within the disk region; word = base+off/2.
-// 2MB per drive: a MOOF image of an 800K disk is about 1.3MB.
-`define DSK_INT_BYTE_OFF   22'h000000
-`define DSK_EXT_BYTE_OFF   22'h200000
+// 4 MiB per drive, with ROM slots above the floppy region.
+`define DSK_INT_BYTE_OFF   23'h000000
+`define DSK_EXT_BYTE_OFF   23'h400000
 
 `endif

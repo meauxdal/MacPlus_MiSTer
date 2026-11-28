@@ -94,6 +94,10 @@ module dataController_top(
 	input drive800k,        // drive mechanism: see floppy.v's port comment
 	input [1:0] mediaSides, // what the medium said at mount: see floppy.v
 	input [1:0] moof,       // the image is a MOOF bitstream: see floppy_moof.v
+	input seFDHD,
+	input [45:0] diskMoofBytes,
+	input [1:0] diskMFM,
+	input [1:0] diskHD,
 	output [1:0] diskEject,
 	output [1:0] diskMotor,
 	output [1:0] diskAct,
@@ -230,7 +234,17 @@ module dataController_top(
 	wire SEL;
 	wire _viaIrq, _sccIrq, sccWReq;
 	wire [15:0] viaDataOut;
-	wire [15:0] iwmDataOut;
+	wire [15:0] iwmDataOut, fdhdDataOut;
+	wire [1:0] iwmEject, iwmMotor, iwmAct;
+	wire [1:0] fdhdEject, fdhdMotor, fdhdAct;
+	wire [21:0] iwmReadAddrInt, iwmReadAddrExt;
+	wire [21:0] fdhdReadAddrInt, fdhdReadAddrExt;
+
+	assign diskEject = seFDHD ? fdhdEject : iwmEject;
+	assign diskMotor = seFDHD ? fdhdMotor : iwmMotor;
+	assign diskAct = seFDHD ? fdhdAct : iwmAct;
+	assign dskReadAddrInt = seFDHD ? fdhdReadAddrInt : iwmReadAddrInt;
+	assign dskReadAddrExt = seFDHD ? fdhdReadAddrExt : iwmReadAddrExt;
 	wire [7:0] sccDataOut;
 	wire [7:0] scsiDataOut;
 	wire mouseX1, mouseX2, mouseY1, mouseY2, mouseButton;
@@ -246,7 +260,7 @@ module dataController_top(
 	always @(posedge clk32) if (cpuBusControl && memoryLatch) cpu_data <= memoryDataIn;
 
 	// CPU-side data output mux
-	assign cpuDataOut = selectIWM ? iwmDataOut :
+	assign cpuDataOut = selectIWM ? (seFDHD ? fdhdDataOut : iwmDataOut) :
 							  selectVIA ? viaDataOut :
 							  selectSCC ? { sccDataOut, 8'hEF } :
 							  selectSCSI ? { scsiDataOut, 8'hEF } :
@@ -528,8 +542,8 @@ module dataController_top(
 		.cen(clk8_en_n),
 		.cen16(clk16_en_n),
 		.turbo(turbo),
-		._reset(_cpuReset),
-		.selectIWM(selectIWM),
+		._reset(_cpuReset && !seFDHD),
+		.selectIWM(selectIWM && !seFDHD),
 		._cpuRW(_cpuRW),
 		._cpuLDS(_cpuLDS),
 		.dataIn(cpuDataIn),
@@ -537,21 +551,21 @@ module dataController_top(
 		.SEL(SEL),
 		.driveSel(driveSel),
 		.dataOut(iwmDataOut),
-		.insertDisk(insertDisk),
+		.insertDisk(seFDHD ? 2'b00 : insertDisk),
 		.img800k(img800k),
 		.diskTags(diskTags),
 		.drive800k(drive800k),
 		.mediaSides(mediaSides),
 		.moof(moof),
 		.disk_pwm(disk_pwm),
-		.diskEject(diskEject),
-		.diskMotor(diskMotor),
-		.diskAct(diskAct),
+		.diskEject(iwmEject),
+		.diskMotor(iwmMotor),
+		.diskAct(iwmAct),
 
-		.dskReadAddrInt(dskReadAddrInt),
-		.dskReadAckInt(dskReadAckInt),
-		.dskReadAddrExt(dskReadAddrExt),
-		.dskReadAckExt(dskReadAckExt),
+		.dskReadAddrInt(iwmReadAddrInt),
+		.dskReadAckInt(dskReadAckInt && !seFDHD),
+		.dskReadAddrExt(iwmReadAddrExt),
+		.dskReadAckExt(dskReadAckExt && !seFDHD),
 		.dskReadData(memoryDataIn[7:0]),
 
 		.writeProtect(writeProtect),
@@ -582,6 +596,38 @@ module dataController_top(
 		.dcd_img_mounted(dcd_img_mounted),
 		.dcd_img_size(dcd_img_size),
 		.dcd_img_readonly(dcd_img_readonly)
+	);
+
+	// SE FDHD uses a SWIM in the same address space as the SE's IWM.
+	fdhd_swim fdhd (
+		.clk(clk32),
+		.cep(clk8_en_p),
+		.cen(clk8_en_n),
+		._reset(_cpuReset && seFDHD),
+		.selectSWIM(selectIWM && seFDHD),
+		._cpuRW(_cpuRW),
+		._cpuUDS(_cpuUDS),
+		._cpuLDS(_cpuLDS),
+		.dataIn(cpuDataIn),
+		.cpuAddrRegHi(cpuAddrRegHi),
+		.SEL(SEL),
+		.driveSel(driveSel),
+		.dataOut(fdhdDataOut),
+		.insertDisk(seFDHD ? insertDisk : 2'b00),
+		.diskSides(img800k),
+		.mediaSides(mediaSides),
+		.diskTags(diskTags),
+		.diskMoofBytes(diskMoofBytes),
+		.diskMFM(diskMFM),
+		.diskHD(diskHD),
+		.diskEject(fdhdEject),
+		.diskMotor(fdhdMotor),
+		.diskAct(fdhdAct),
+		.dskReadAddrInt(fdhdReadAddrInt),
+		.dskReadAckInt(dskReadAckInt && seFDHD),
+		.dskReadAddrExt(fdhdReadAddrExt),
+		.dskReadAckExt(dskReadAckExt && seFDHD),
+		.dskReadData(memoryDataIn[7:0])
 	);
 
 	// SCC

@@ -16,7 +16,8 @@ module mac_model
 	// 1 = RAM soldered down and mem_big ignored; greys the OSD Memory option
 	output reg       ramSoldered,
 	// 1 = SCSI bus present; clear makes the ROM mirror at A17 = 1 (no-SCSI test)
-	output reg       scsiPresent
+	output reg       scsiPresent,
+	output wire      seFDHD
 );
 
 	// model 0 must be the Plus: `status` defaults to zero
@@ -24,20 +25,25 @@ module mac_model
 	localparam [2:0] MODEL_SE    = 3'd1;
 	localparam [2:0] MODEL_512K  = 3'd2;
 	localparam [2:0] MODEL_128K  = 3'd3;
-	localparam [2:0] MODEL_512KE = 3'd4; // last entry in the OSD list - see above
+	localparam [2:0] MODEL_512KE = 3'd4;
+	localparam [2:0] MODEL_SE_FDHD = 3'd5;
 
 	// slot numbers as Main_MiSTer packs them in ioctl_index[7:6]
 	localparam [1:0] ROM_SLOT_PLUS = 2'd0; // releases/boot0.rom, 128K
 	localparam [1:0] ROM_SLOT_SE   = 2'd1; // releases/boot1.rom, 256K
 	localparam [1:0] ROM_SLOT_64K  = 2'd2; // releases/boot2.rom, 64K
 
+	localparam [1:0] ROM_SLOT_FDHD = 2'd3; // boot3.rom, 256K
+
+	assign seFDHD = model == MODEL_SE_FDHD;
+
 	always @(*) begin
 		case (model)
-			MODEL_SE: begin
-				configROMSize = 2'b10;                    // 256K, releases/boot1.rom
+			MODEL_SE, MODEL_SE_FDHD: begin
+				configROMSize = 2'b10;                    // 256K
 				configRAMSize = mem_big ? 2'b11 : 2'b10;  // 4MB / 1MB
 				machineType   = 1'b1;
-				romSlot       = ROM_SLOT_SE;
+				romSlot       = seFDHD ? ROM_SLOT_FDHD : ROM_SLOT_SE;
 				drive800k     = 1'b1;
 				scsiPresent   = 1'b1;
 				ramSoldered   = 1'b0;                     // SIMM sockets
