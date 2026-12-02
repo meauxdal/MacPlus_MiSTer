@@ -76,22 +76,22 @@ video_freak video_freak
 `include "build_id.v" 
 localparam CONF_STR = {
 	"MACPLUS;UART115200;",
-	"S2,DSKIM*MO*DC4,Floppy 1;",
-	"S3,DSKIM*MO*DC4,Floppy 2;",
+	"S2,DSKIM*MO*DC*,Floppy 1;",
+	"S3,DSKIM*MO*DC*,Floppy 2;",
 	// acts like a disk's write-protect tab. 
 	// Sampled at insert; toggling it only affects the next mount
 	"D3O9,Floppy Write Protect,Off,On;",
 	"-;",
 	// D0: greyed out on a model with no SCSI bus (status_menumask bit 0)
-	"D0SC0,IMGVHD,SCSI disk (ID 6);",
-	"D0SC1,IMGVHD,SCSI disk (ID 5);",
+	"D0SC0,HDAIMGVHD,SCSI disk (ID 6);",
+	"D0SC1,HDAIMGVHD,SCSI disk (ID 5);",
 	// SCSI ID 3: data CDs and audio CDs alike. CUE/BIN/CHD/TOAST are
 	// flattened host-side by Main_MiSTer's support/mac to 2048-byte sectors;
 	// audio tracks are played by rtl/cd_audio.sv. The extension list must
 	// match MacLC.sv's.
 	"D0SC4,ISOTO*CUEBINCHD,CD-ROM (ID 3);",
 	// Apple HD20 on the external floppy port, a hard disk image like SCSI
-	"D3SC5,IMGVHD,HD20;",
+	"D3SC5,HDAIMGVHD,HD20;",
 	"-;",
 	// Model, CPU and Memory are sampled at reset; Speed applies live.
 	// Three bits for six models.
@@ -846,7 +846,7 @@ wire memoryLatch;
 
 // peripherals
 wire vid_alt, loadPixels, pixelOut, _hblank, _vblank, vid_de, hsync, vsync;
-wire memoryOverlayOn, selectSCSI, selectSCC, selectIWM, selectVIA, selectRAM, selectROM, selectSEOverlay;
+wire memoryOverlayOn, selectSCSI, selectSCC, selectIWM, selectSWIM, selectVIA, selectRAM, selectROM, selectSEOverlay;
 wire        scsi_bus_hold; // SCSI pseudo-DMA back-pressure, see ncr5380.sv
 wire [15:0] dataControllerDataOut;
 
@@ -951,6 +951,7 @@ cpu_wait cpu_wait
 	.selectROM   ( selectROM                ),
 	.selectSCSI  ( selectSCSI               ),
 	.selectIWM   ( selectIWM                ),
+	.selectSWIM  ( selectSWIM               ),
 	.selectSCC   ( selectSCC                ),
 	.phase       (                          ),
 	.display     (                          ),
@@ -1083,6 +1084,7 @@ addrController_top ac0
 	.turbo(status_turbo),
 	.configROMSize(configROMSize),
 	.scsiPresent(scsiPresent),
+	.seFDHD(seFDHD),
 	.configRAMSize(configRAMSize), 
 	.memoryAddr(memoryAddr),
 	.memoryLatch(memoryLatch),
@@ -1097,6 +1099,7 @@ addrController_top ac0
 	.selectSCSI(selectSCSI),
 	.selectSCC(selectSCC),
 	.selectIWM(selectIWM),
+	.selectSWIM(selectSWIM),
 	.selectVIA(selectVIA),
 	.selectRAM(selectRAM),
 	.selectROM(selectROM),
@@ -1167,6 +1170,7 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.selectSCSI(selectSCSI),
 	.selectSCC(selectSCC),
 	.selectIWM(selectIWM),
+	.selectSWIM(selectSWIM),
 	.selectVIA(selectVIA),
 	.selectSEOverlay(selectSEOverlay),
 	.cpuBusControl(cpuBusControl),
@@ -1220,8 +1224,8 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.moof({ldr_ext_is_moof, ldr_int_is_moof}),
 	.seFDHD(seFDHD),
 	.diskMoofBytes({ext_moof_bytes, int_moof_bytes}),
-	.diskMFM({dsk_ext_mfm, dsk_int_mfm}),
-	.diskHD({dsk_ext_hd, dsk_int_hd}),
+	.diskMFM(fdhd_disk_mfm),
+	.diskHD(fdhd_disk_hd),
 	.diskEject(diskEject),
 	.dskReadAddrInt(dskReadAddrIntImage),
 	.dskReadAckInt(dskReadAckInt),
@@ -1470,12 +1474,23 @@ wire [20:0] rom_read_addr = {1'b0, romSlot,        memoryAddr[18:1]};
 reg dsk_int_ds, dsk_ext_ds;  // 819,200-byte or 800K MOOF image inserted
 reg dsk_int_ss, dsk_ext_ss;  // 409,600-byte or 400K MOOF image inserted
 
-// MFM media is available through the SE FDHD's SWIM.
+// Classify 720K/1.44MB images only as inserted MFM media on SE FDHD.
 reg dsk_int_mfm, dsk_ext_mfm;
-wire dsk_int_ins = dsk_int_ds || dsk_int_ss || (seFDHD && dsk_int_mfm);
-wire dsk_ext_ins = dsk_ext_ds || dsk_ext_ss || (seFDHD && dsk_ext_mfm);
 wire dsk_int_hd = dsk_int_mfm && (ldr_int_moof_hd || ldr_int_size == 64'd1474560);
 wire dsk_ext_hd = dsk_ext_mfm && (ldr_ext_moof_hd || ldr_ext_size == 64'd1474560);
+wire [1:0] fdhd_insert_disk, fdhd_disk_mfm, fdhd_disk_hd;
+fdhd_media_gate fdhd_media (
+	.seFDHD(seFDHD),
+	.mediaDS({dsk_ext_ds, dsk_int_ds}),
+	.mediaSS({dsk_ext_ss, dsk_int_ss}),
+	.mediaMFM({dsk_ext_mfm, dsk_int_mfm}),
+	.mediaHD({dsk_ext_hd, dsk_int_hd}),
+	.insertDisk(fdhd_insert_disk),
+	.diskMFM(fdhd_disk_mfm),
+	.diskHD(fdhd_disk_hd)
+);
+wire dsk_int_ins = fdhd_insert_disk[0];
+wire dsk_ext_ins = fdhd_insert_disk[1];
 wire [22:0] int_moof_bytes = ldr_int_is_moof && dsk_int_ins ? ldr_int_size[22:0] : 23'd0;
 wire [22:0] ext_moof_bytes = ldr_ext_is_moof && dsk_ext_ins ? ldr_ext_size[22:0] : 23'd0;
 

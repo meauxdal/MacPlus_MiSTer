@@ -39,6 +39,7 @@ module dataController_top(
 	input selectSCSI,
 	input selectSCC,
 	input selectIWM,
+	input selectSWIM,
 	input selectVIA,
 	input selectSEOverlay,
 	input _cpuVMA,
@@ -260,7 +261,8 @@ module dataController_top(
 	always @(posedge clk32) if (cpuBusControl && memoryLatch) cpu_data <= memoryDataIn;
 
 	// CPU-side data output mux
-	assign cpuDataOut = selectIWM ? (seFDHD ? fdhdDataOut : iwmDataOut) :
+	assign cpuDataOut = selectSWIM ? fdhdDataOut :
+							  selectIWM ? iwmDataOut :
 							  selectVIA ? viaDataOut :
 							  selectSCC ? { sccDataOut, 8'hEF } :
 							  selectSCSI ? { scsiDataOut, 8'hEF } :
@@ -604,7 +606,7 @@ module dataController_top(
 		.cep(clk8_en_p),
 		.cen(clk8_en_n),
 		._reset(_cpuReset && seFDHD),
-		.selectSWIM(selectIWM && seFDHD),
+		.selectSWIM(selectSWIM && seFDHD),
 		._cpuRW(_cpuRW),
 		._cpuUDS(_cpuUDS),
 		._cpuLDS(_cpuLDS),

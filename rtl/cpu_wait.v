@@ -24,6 +24,7 @@ module cpu_wait(
 	input        selectROM,
 	input        selectSCSI,
 	input        selectIWM,
+	input        selectSWIM,
 	input        selectSCC,
 	output [3:0] phase,         // C8M clock within the 16-clock slot frame
 	output       display,       // video owns its RAM slots now
@@ -71,7 +72,7 @@ module cpu_wait(
 
 	wire release_ok = selectSCC ? scc_ok :
 	                  selectRAM ? ram_ok :
-	                  (selectROM | selectIWM | selectSCSI) ? grid_ok : 1'b1;
+	                  (selectROM | selectIWM | selectSWIM | selectSCSI) ? grid_ok : 1'b1;
 
 	assign hold = authentic && !_cpuAS && !release_ok;
 

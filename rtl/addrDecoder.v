@@ -83,6 +83,8 @@ module addrDecoder(
 	input [1:0] configROMSize,
 	// 1 = this machine has a SCSI bus (rtl/mac_model.v).
 	input scsiPresent,
+	// 1 = reset-latched SE FDHD; its SWIM occupies $F16000-$F17FFF.
+	input seFDHD,
 	input [23:0] address,
 	input _cpuAS,
 	input memoryOverlayOn,
@@ -91,6 +93,7 @@ module addrDecoder(
 	output reg selectSCSI,
 	output reg selectSCC,
 	output reg selectIWM,
+	output reg selectSWIM,
 	output reg selectVIA,
 	output reg selectSEOverlay
 );
@@ -101,8 +104,12 @@ module addrDecoder(
 		selectSCSI = 0;
 		selectSCC = 0;
 		selectIWM = 0;
+		selectSWIM = 0;
 		selectVIA = 0;
 		selectSEOverlay = 0;
+
+		if (seFDHD && address[23:13] == 11'h78B)
+			selectSWIM = !_cpuAS;
 		
 		casez (address[23:20])
 			4'b00??: begin //00 0000 - 3F FFFF
@@ -134,10 +141,11 @@ module addrDecoder(
 			4'b10?1:
 				selectSCC = !_cpuAS;
 			4'b1100: // C0 000 - CF FFF
-				if (!configROMSize[1])
+				if (!configROMSize[1] && !seFDHD)
 					selectIWM = !_cpuAS;
 			4'b1101:
-				selectIWM = !_cpuAS;
+				if (!seFDHD)
+					selectIWM = !_cpuAS;
 			4'b1110:
 				if (address[19]) // E8 000 - EF FFF
 					selectVIA = !_cpuAS;
