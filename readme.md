@@ -32,7 +32,7 @@ The "Memory" option applies to the Plus and SE only; the SCSI, CD-ROM and CD Vol
 
 Internal and external floppy disk drives are both supported. The first and second entries in the OSD correspond to the internal and external floppy disk drives, respectively.
 
-For SE FDHD, supply a 256 KiB SE FDHD ROM as `boot3.rom` in the MacPlus folder. Select **SE FDHD** and reset the core. Use System 6.0.3 or newer. SE FDHD uses the SE/30 SWIM and cell-buffered drive implementation, with GCR and MFM reads and writes. HD20 is unavailable on this model. Quartus resource use, timing, and MiSTer media operation for this port await hardware validation.
+For SE FDHD, supply a 256 KiB SE FDHD ROM as `boot3.rom` in the MacPlus folder. Select **SE FDHD** and reset the core. Use System 6.0.3 or newer. The core models a SuperDrive in the lower internal bay and one on the external port, using the SE/30 SWIM and cell-buffered drive implementation for GCR and MFM reads and writes. HD20 is unavailable in SE FDHD mode. Quartus resource use, timing, and MiSTer media operation for this port await hardware validation.
 
 The floppy slots accept 400 KB and 800 KB GCR images. Use raw sector images, read-only Disk Copy 4.2, or MOOF bitstreams up to 4 MiB. SE FDHD also accepts 720 KB and 1.44 MB raw or Disk Copy 4.2 images, and 1.44 MB MFM MOOFs.
 
@@ -104,4 +104,4 @@ The Mac keeps settings such as the sound volume, the mouse and keyboard settings
 
 "Clear PRAM and reset" under Advanced clears PRAM, and the mounted image with it, then restarts the Mac, which writes its default settings. The Plus ROM has no keyboard shortcut for this, and the original's equivalent was removing the battery.
 
-The SE FDHD cell path uses unmodified `se30_swim.v`, `se30_fdhd.v`, `se30_flp_encoder.v`, and `se30_flp_decoder.v` from the SE/30 family at `758421c`. `fdhd_cell_drive.sv` adapts its word requests to the Plus SDRAM byte slots and connects writeback to the existing image writer. Run the focused integration, MOOF metadata, and Plus IWM bounds regressions with `sh sim/floppy/run.sh` from the repository root using Icarus Verilog.
+The SE FDHD cell path uses `se30_swim.v`, `se30_fdhd.v`, `se30_flp_encoder.v`, and `se30_flp_decoder.v` from the SE/30 family at `758421c`. `fdhd_cell_drive.sv` adapts its word requests to the Plus SDRAM byte slots and connects writeback to the existing image writer. Run `sh sim/floppy/run.sh` from the repository root using Icarus Verilog for the cell-drive integration, SE bus, MOOF metadata, HD sector writeback, and Plus IWM bounds regressions. Full-disk formatting, Quartus timing, and MiSTer operation still require validation.

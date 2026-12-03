@@ -2,7 +2,7 @@
 module fdhd_cell_drive (
     input clk, reset_n, c16_en, cep, cen,
     input enbl_n, sel, input [3:0] ph,
-    input disk_in, img_ds, img_800k, img_tags, img_mfm, img_hd, wprot, dc42,
+input disk_in, image_loaded, img_ds, img_800k, img_tags, img_mfm, img_hd, wprot, dc42,
     input [22:0] moof_bytes, moof_period,
     input wrreq_n, wrdata,
     output sense, eject, motor,
@@ -36,21 +36,27 @@ module fdhd_cell_drive (
     wire moof_req, sector_req, moof_commit, sector_commit;
     wire [12:0] moof_lba;
     wire [11:0] sector_blk;
+// Guest eject stops the mechanism. Finish saving to the backing image
+    // until the host replaces it and starts loading the next disk.
+    wire media_reset_n = reset_n && image_loaded;
+    wire writable = media_reset_n && !wprot;
+    wire crc_pending;
+    wire image_write_ack = write_ack && writable && !crc_pending;
     se30_flp_encoder #(.BASE(0)) encoder (
-        .clk(clk), .reset_n(reset_n), .disk_in(disk_in), .img_ds(ds_eff),
+        .clk(clk), .reset_n(media_reset_n), .disk_in(image_loaded), .img_ds(ds_eff),
         .img_800k(img_800k), .img_tags(img_tags), .img_mfm(img_mfm), .img_hd(img_hd),
         .moof_bytes(moof_bytes), .moof_cells(moof_cells),
         .cyl(cyl), .trk_cyl(trk_cyl), .trk_valid(trk_valid),
         .trk_addr(trk_addr), .trk_side(trk_side), .trk_bit(trk_bit),
         .trk_we(trk_we), .trk_wbit(trk_wbit), .arc_done(arc_done),
-        .moof_cancel(!disk_in || wprot), .moof_wr_req(moof_req),
+.moof_cancel(!image_loaded || wprot), .moof_wr_req(moof_req),
         .moof_wr_addr(moof_addr), .moof_wr_data(moof_data), .moof_wr_ack(image_write_ack),
         .moof_commit(moof_commit), .moof_lba(moof_lba), .moof_ready(commit_ready),
         .hold(hold), .dec_addr(dec_addr), .dec_bit(dec_bit), .enc_idle(enc_idle),
         .mem_req(enc_req), .mem_addr(enc_addr), .mem_rdata(enc_data), .mem_ack(enc_ack), .dbg()
     );
     se30_flp_decoder #(.BASE(0)) decoder (
-        .clk(clk), .reset_n(reset_n), .disk_in(disk_in), .loading(!disk_in),
+.clk(clk), .reset_n(media_reset_n), .disk_in(image_loaded), .loading(!image_loaded),
         .write_ok(!wprot), .img_ds(img_ds), .img_800k(img_800k), .img_tags(img_tags),
         .img_mfm(img_mfm), .img_hd(img_hd), .ds_eff(ds_eff),
         .arc_done(arc_done && moof_bytes == 0), .arc_side(arc_side),
@@ -63,10 +69,9 @@ module fdhd_cell_drive (
     // Keep the header change in SDRAM too, so later block-zero saves retain it.
     reg [2:0] crc_state;
     reg crc_cleared;
-    wire clear_crc = moof_bytes != 0 && !crc_cleared;
-    wire image_write_ack = write_ack && !clear_crc;
+    assign crc_pending = moof_bytes != 0 && !crc_cleared;
     always @(posedge clk) begin
-        if (!reset_n || !disk_in) begin
+        if (!writable) begin
             crc_state <= 0;
             crc_cleared <= 0;
         end else case (crc_state)
@@ -82,14 +87,14 @@ module fdhd_cell_drive (
             default: crc_state <= 6;
         endcase
     end
-    assign write_req = clear_crc ? (crc_state == 1 || crc_state == 3) :
-                                   (moof_req || sector_req);
-    assign write_addr = clear_crc ? (crc_state == 3 ? 22'd10 : 22'd8) :
+    assign write_req = writable && (crc_pending ? (crc_state == 1 || crc_state == 3) :
+                                                  (moof_req || sector_req));
+    assign write_addr = crc_pending ? (crc_state == 3 ? 22'd10 : 22'd8) :
                        {(moof_req ? moof_addr[20:0] : sector_addr[20:0]), 1'b0};
-    assign write_data = clear_crc ? 16'd0 : (moof_req ? moof_data : sector_data);
-    assign commit_done = clear_crc ? (crc_state == 5 && commit_ready) :
-                                    (moof_commit || sector_commit);
-    assign commit_addr = clear_crc ? 22'd0 :
+    assign write_data = crc_pending ? 16'd0 : (moof_req ? moof_data : sector_data);
+    assign commit_done = writable && (crc_pending ? (crc_state == 5 && commit_ready) :
+                                                    (moof_commit || sector_commit));
+    assign commit_addr = crc_pending ? 22'd0 :
                          {(moof_commit ? moof_lba : {1'b0, sector_blk}), 9'b0};
 
     // The old drive captures a byte on cep after a slot sampled on cen.
@@ -103,7 +108,7 @@ module fdhd_cell_drive (
     assign enc_data = word_data;
     assign enc_ack = state == 4;
     always @(posedge clk) begin
-        if (!reset_n) begin
+        if (!media_reset_n) begin
             state <= 0;
             byte_addr <= 0;
             word_data <= 0;

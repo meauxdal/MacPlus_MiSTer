@@ -70,7 +70,7 @@ module floppy_sd_writer #(
 
 	wire accept = commit_done && !readonly;
 	wire push   = accept && !full;
-	assign commit_ready = !full && !readonly && !loader_busy;
+assign commit_ready = !full && !readonly && !loader_busy && !img_mounted;
 
 	always @(posedge clk) begin
 		if (push) q_mem[wr_ptr[QDEPTH_BITS-1:0]] <= commit_addr[21:9];

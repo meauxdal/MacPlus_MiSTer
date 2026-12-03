@@ -28,7 +28,7 @@ module tb_fdhd_cell_drive;
     wire [7:0] data = image[addr];
     fdhd_cell_drive dut (
         .clk(clk), .reset_n(reset_n), .c16_en(phase[0]), .cep(cep), .cen(cen),
-        .enbl_n(1'b1), .sel(1'b0), .ph(4'b0), .disk_in(disk_in),
+.enbl_n(1'b1), .sel(1'b0), .ph(4'b0), .disk_in(disk_in), .image_loaded(disk_in),
         .img_ds(1'b0), .img_800k(1'b0), .img_tags(1'b0), .img_mfm(1'b0),
         .img_hd(1'b0), .wprot(1'b0), .dc42(1'b0),
         .moof_bytes(23'd2048), .moof_period(23'd313344),

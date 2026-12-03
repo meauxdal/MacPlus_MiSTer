@@ -96,6 +96,7 @@ module dataController_top(
 	input [1:0] moof,       // the image is a MOOF bitstream: see floppy_moof.v
 	input seFDHD,
 	input [45:0] diskMoofBytes,
+	input [1:0] fdhdImageLoaded,
 	input [45:0] diskMoofPeriod,
 	input [1:0] diskDC42, diskCommitReady,
 	input [1:0] diskMFM,
@@ -628,22 +629,23 @@ module dataController_top(
 	);
 
 
+	// The SE routes the SWIM to D7-D0 in its existing floppy aperture.
 	wire [3:0] fdhd_ph, fdhd_ph_oe;
 	wire [3:0] fdhd_pins = (fdhd_ph & fdhd_ph_oe) | ~fdhd_ph_oe;
 	wire [1:0] fdhd_enable_n, fdhd_sense;
 	wire fdhd_wrdata, fdhd_wrreq_n;
 	wire [7:0] fdhd_rdata;
-	wire fdhd_access = selectIWM && seFDHD && (!_cpuUDS || !_cpuLDS);
+	wire fdhd_access = selectIWM && seFDHD && !_cpuLDS;
 	reg fdhd_access_seen;
 	always @(posedge clk32) begin
 	  if (!_cpuReset || !fdhd_access) fdhd_access_seen <= 0;
 	  else if (clk16_en_p) fdhd_access_seen <= 1;
 	end
-	assign fdhdDataOut = {fdhd_rdata, fdhd_rdata};
+	assign fdhdDataOut = {8'hff, _cpuLDS ? 8'hff : fdhd_rdata};
 	se30_swim fdhd (
 	  .clk(clk32), .c16_en(clk16_en_p), .reset_n(_cpuReset && seFDHD),
 	  .sel(fdhd_access), .strobe(!fdhd_access_seen), .rs(cpuAddrRegHi),
-	  .wdata(!_cpuLDS ? cpuDataIn[7:0] : cpuDataIn[15:8]), .rdata(fdhd_rdata),
+	  .wdata(cpuDataIn[7:0]), .rdata(fdhd_rdata),
 	  .ph_out(fdhd_ph), .ph_oe(fdhd_ph_oe), .ph_in(fdhd_pins),
 	  .enbl1_n(fdhd_enable_n[0]), .enbl2_n(fdhd_enable_n[1]),
 	  .sense(&fdhd_sense), .wrdata(fdhd_wrdata), .wrreq_n(fdhd_wrreq_n),
@@ -651,10 +653,12 @@ module dataController_top(
 	);
 	assign fdhdAct = fdhdMotor;
 
+	// PA4 selects the lower internal bay. The upper bay is unpopulated.
+	wire fdhd_lower_enable_n = fdhd_enable_n[0] || !driveSel;
 	fdhd_cell_drive fdhd_int (
 	  .clk(clk32), .reset_n(_systemReset && seFDHD), .c16_en(clk16_en_p),
-	  .cep(clk8_en_p), .cen(clk8_en_n), .enbl_n(fdhd_enable_n[0]), .sel(SEL), .ph(fdhd_pins),
-	  .disk_in(insertDisk[0] && seFDHD), .img_ds(mediaSides[0]), .img_800k(img800k[0]),
+	  .cep(clk8_en_p), .cen(clk8_en_n), .enbl_n(fdhd_lower_enable_n), .sel(SEL), .ph(fdhd_pins),
+	  .disk_in(insertDisk[0] && seFDHD), .image_loaded(fdhdImageLoaded[0]), .img_ds(mediaSides[0]), .img_800k(img800k[0]),
 	  .img_tags(diskTags[0]), .img_mfm(diskMFM[0]), .img_hd(diskHD[0]),
 	  .wprot(writeProtect[0]), .dc42(diskDC42[0]),
 	  .moof_bytes(diskMoofBytes[22:0]), .moof_period(diskMoofPeriod[22:0]),
@@ -669,7 +673,7 @@ module dataController_top(
 	fdhd_cell_drive fdhd_ext (
 	  .clk(clk32), .reset_n(_systemReset && seFDHD), .c16_en(clk16_en_p),
 	  .cep(clk8_en_p), .cen(clk8_en_n), .enbl_n(fdhd_enable_n[1]), .sel(SEL), .ph(fdhd_pins),
-	  .disk_in(insertDisk[1] && seFDHD), .img_ds(mediaSides[1]), .img_800k(img800k[1]),
+	  .disk_in(insertDisk[1] && seFDHD), .image_loaded(fdhdImageLoaded[1]), .img_ds(mediaSides[1]), .img_800k(img800k[1]),
 	  .img_tags(diskTags[1]), .img_mfm(diskMFM[1]), .img_hd(diskHD[1]),
 	  .wprot(writeProtect[1]), .dc42(diskDC42[1]),
 	  .moof_bytes(diskMoofBytes[45:23]), .moof_period(diskMoofPeriod[45:23]),
