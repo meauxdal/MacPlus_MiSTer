@@ -76,22 +76,22 @@ video_freak video_freak
 `include "build_id.v" 
 localparam CONF_STR = {
 	"MACPLUS;UART115200;",
-	"S2,DSKIM*MO*DC4,Floppy 1;",
-	"S3,DSKIM*MO*DC4,Floppy 2;",
+	"S2,DSKIM*MO*DC*,Floppy 1;",
+	"S3,DSKIM*MO*DC*,Floppy 2;",
 	// acts like a disk's write-protect tab. 
 	// Sampled at insert; toggling it only affects the next mount
 	"D3O9,Floppy Write Protect,Off,On;",
 	"-;",
 	// D0: greyed out on a model with no SCSI bus (status_menumask bit 0)
-	"D0SC0,IMGVHD,SCSI disk (ID 6);",
-	"D0SC1,IMGVHD,SCSI disk (ID 5);",
+	"D0SC0,HDAIMGVHD,SCSI disk (ID 6);",
+	"D0SC1,HDAIMGVHD,SCSI disk (ID 5);",
 	// SCSI ID 3: data CDs and audio CDs alike. CUE/BIN/CHD/TOAST are
 	// flattened host-side by Main_MiSTer's support/mac to 2048-byte sectors;
 	// audio tracks are played by rtl/cd_audio.sv. The extension list must
 	// match MacLC.sv's.
 	"D0SC4,ISOTO*CUEBINCHD,CD-ROM (ID 3);",
 	// Apple HD20 on the external floppy port, a hard disk image like SCSI
-	"D3SC5,IMGVHD,HD20;",
+	"D3SC5,HDAIMGVHD,HD20;",
 	"-;",
 	// Model, CPU and Memory are sampled at reset; Speed applies live.
 	// Three bits for six models.
