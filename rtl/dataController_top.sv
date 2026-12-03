@@ -96,6 +96,9 @@ module dataController_top(
 	input [1:0] moof,       // the image is a MOOF bitstream: see floppy_moof.v
 	input seFDHD,
 	input [45:0] diskMoofBytes,
+	input [1:0] fdhdImageLoaded,
+	input [45:0] diskMoofPeriod,
+	input [1:0] diskDC42, diskCommitReady,
 	input [1:0] diskMFM,
 	input [1:0] diskHD,
 	output [1:0] diskEject,
@@ -536,6 +539,30 @@ module dataController_top(
 	end
 
 	// IWM
+	wire [21:0] iwmWriteAddrInt, fdhdWriteAddrInt;
+	assign dskWriteAddrInt = seFDHD ? fdhdWriteAddrInt : iwmWriteAddrInt;
+	wire [15:0] iwmWriteDataInt, fdhdWriteDataInt;
+	assign dskWriteDataInt = seFDHD ? fdhdWriteDataInt : iwmWriteDataInt;
+	wire [1:0] iwmWriteDsInt;
+	assign dskWriteDsInt = seFDHD ? 2'b11 : iwmWriteDsInt;
+	wire iwmWriteReqInt, fdhdWriteReqInt;
+	assign dskWriteReqInt = seFDHD ? fdhdWriteReqInt : iwmWriteReqInt;
+	wire iwmCommitDoneInt, fdhdCommitDoneInt;
+	assign dskCommitDoneInt = seFDHD ? fdhdCommitDoneInt : iwmCommitDoneInt;
+	wire [21:0] iwmCommitAddrInt, fdhdCommitAddrInt;
+	assign dskCommitAddrInt = seFDHD ? fdhdCommitAddrInt : iwmCommitAddrInt;
+	wire [21:0] iwmWriteAddrExt, fdhdWriteAddrExt;
+	assign dskWriteAddrExt = seFDHD ? fdhdWriteAddrExt : iwmWriteAddrExt;
+	wire [15:0] iwmWriteDataExt, fdhdWriteDataExt;
+	assign dskWriteDataExt = seFDHD ? fdhdWriteDataExt : iwmWriteDataExt;
+	wire [1:0] iwmWriteDsExt;
+	assign dskWriteDsExt = seFDHD ? 2'b11 : iwmWriteDsExt;
+	wire iwmWriteReqExt, fdhdWriteReqExt;
+	assign dskWriteReqExt = seFDHD ? fdhdWriteReqExt : iwmWriteReqExt;
+	wire iwmCommitDoneExt, fdhdCommitDoneExt;
+	assign dskCommitDoneExt = seFDHD ? fdhdCommitDoneExt : iwmCommitDoneExt;
+	wire [21:0] iwmCommitAddrExt, fdhdCommitAddrExt;
+	assign dskCommitAddrExt = seFDHD ? fdhdCommitAddrExt : iwmCommitAddrExt;
 	iwm i(
 		.clk(clk32),
 		.cep(clk8_en_p),
@@ -569,21 +596,21 @@ module dataController_top(
 		.dskReadData(memoryDataIn[7:0]),
 
 		.writeProtect(writeProtect),
-		.dskWriteAddrInt(dskWriteAddrInt),
-		.dskWriteDataInt(dskWriteDataInt),
-		.dskWriteDsInt(dskWriteDsInt),
-		.dskWriteReqInt(dskWriteReqInt),
-		.dskWriteAckInt(dskWriteAckInt),
-		.dskWriteAddrExt(dskWriteAddrExt),
-		.dskWriteDataExt(dskWriteDataExt),
-		.dskWriteDsExt(dskWriteDsExt),
-		.dskWriteReqExt(dskWriteReqExt),
-		.dskWriteAckExt(dskWriteAckExt),
+		.dskWriteAddrInt(iwmWriteAddrInt),
+		.dskWriteDataInt(iwmWriteDataInt),
+		.dskWriteDsInt(iwmWriteDsInt),
+		.dskWriteReqInt(iwmWriteReqInt),
+		.dskWriteAckInt(dskWriteAckInt && !seFDHD),
+		.dskWriteAddrExt(iwmWriteAddrExt),
+		.dskWriteDataExt(iwmWriteDataExt),
+		.dskWriteDsExt(iwmWriteDsExt),
+		.dskWriteReqExt(iwmWriteReqExt),
+		.dskWriteAckExt(dskWriteAckExt && !seFDHD),
 
-		.dskCommitDoneInt(dskCommitDoneInt),
-		.dskCommitAddrInt(dskCommitAddrInt),
-		.dskCommitDoneExt(dskCommitDoneExt),
-		.dskCommitAddrExt(dskCommitAddrExt),
+		.dskCommitDoneInt(iwmCommitDoneInt),
+		.dskCommitAddrInt(iwmCommitAddrInt),
+		.dskCommitDoneExt(iwmCommitDoneExt),
+		.dskCommitAddrExt(iwmCommitAddrExt),
 
 		.dcd_sd_lba(dcd_sd_lba),
 		.dcd_sd_rd(dcd_sd_rd),
@@ -598,36 +625,61 @@ module dataController_top(
 		.dcd_img_readonly(dcd_img_readonly)
 	);
 
-	// SE FDHD uses a SWIM in the same address space as the SE's IWM.
-	fdhd_swim fdhd (
-		.clk(clk32),
-		.cep(clk8_en_p),
-		.cen(clk8_en_n),
-		._reset(_cpuReset && seFDHD),
-		.selectSWIM(selectIWM && seFDHD),
-		._cpuRW(_cpuRW),
-		._cpuUDS(_cpuUDS),
-		._cpuLDS(_cpuLDS),
-		.dataIn(cpuDataIn),
-		.cpuAddrRegHi(cpuAddrRegHi),
-		.SEL(SEL),
-		.driveSel(driveSel),
-		.dataOut(fdhdDataOut),
-		.insertDisk(seFDHD ? insertDisk : 2'b00),
-		.diskSides(img800k),
-		.mediaSides(mediaSides),
-		.diskTags(diskTags),
-		.diskMoofBytes(diskMoofBytes),
-		.diskMFM(diskMFM),
-		.diskHD(diskHD),
-		.diskEject(fdhdEject),
-		.diskMotor(fdhdMotor),
-		.diskAct(fdhdAct),
-		.dskReadAddrInt(fdhdReadAddrInt),
-		.dskReadAckInt(dskReadAckInt && seFDHD),
-		.dskReadAddrExt(fdhdReadAddrExt),
-		.dskReadAckExt(dskReadAckExt && seFDHD),
-		.dskReadData(memoryDataIn[7:0])
+
+	// The SE routes the SWIM to D7-D0 in its existing floppy aperture.
+	wire [3:0] fdhd_ph, fdhd_ph_oe;
+	wire [3:0] fdhd_pins = (fdhd_ph & fdhd_ph_oe) | ~fdhd_ph_oe;
+	wire [1:0] fdhd_enable_n, fdhd_sense;
+	wire fdhd_wrdata, fdhd_wrreq_n;
+	wire [7:0] fdhd_rdata;
+	wire fdhd_access = selectIWM && seFDHD && !_cpuLDS;
+	reg fdhd_access_seen;
+	always @(posedge clk32) begin
+	  if (!_cpuReset || !fdhd_access) fdhd_access_seen <= 0;
+	  else if (clk16_en_p) fdhd_access_seen <= 1;
+	end
+	assign fdhdDataOut = {8'hff, _cpuLDS ? 8'hff : fdhd_rdata};
+	se30_swim fdhd (
+	  .clk(clk32), .c16_en(clk16_en_p), .reset_n(_cpuReset && seFDHD),
+	  .sel(fdhd_access), .strobe(!fdhd_access_seen), .rs(cpuAddrRegHi),
+	  .wdata(cpuDataIn[7:0]), .rdata(fdhd_rdata),
+	  .ph_out(fdhd_ph), .ph_oe(fdhd_ph_oe), .ph_in(fdhd_pins),
+	  .enbl1_n(fdhd_enable_n[0]), .enbl2_n(fdhd_enable_n[1]),
+	  .sense(&fdhd_sense), .wrdata(fdhd_wrdata), .wrreq_n(fdhd_wrreq_n),
+	  .hdsel(), .dbg(), .dbg_vread()
+	);
+	assign fdhdAct = fdhdMotor;
+
+	// PA4 selects the lower internal bay. The upper bay is unpopulated.
+	wire fdhd_lower_enable_n = fdhd_enable_n[0] || !driveSel;
+	fdhd_cell_drive fdhd_int (
+	  .clk(clk32), .reset_n(_systemReset && seFDHD), .c16_en(clk16_en_p),
+	  .cep(clk8_en_p), .cen(clk8_en_n), .enbl_n(fdhd_lower_enable_n), .sel(SEL), .ph(fdhd_pins),
+	  .disk_in(insertDisk[0] && seFDHD), .image_loaded(fdhdImageLoaded[0]), .img_ds(mediaSides[0]), .img_800k(img800k[0]),
+	  .img_tags(diskTags[0]), .img_mfm(diskMFM[0]), .img_hd(diskHD[0]),
+	  .wprot(writeProtect[0]), .dc42(diskDC42[0]),
+	  .moof_bytes(diskMoofBytes[22:0]), .moof_period(diskMoofPeriod[22:0]),
+	  .wrreq_n(fdhd_wrreq_n), .wrdata(fdhd_wrdata), .sense(fdhd_sense[0]),
+	  .eject(fdhdEject[0]), .motor(fdhdMotor[0]),
+	  .read_addr(fdhdReadAddrInt), .read_ack(dskReadAckInt && seFDHD), .read_data(memoryDataIn[7:0]),
+	  .write_addr(fdhdWriteAddrInt), .write_data(fdhdWriteDataInt), .write_req(fdhdWriteReqInt),
+	  .write_ack(dskWriteAckInt && seFDHD), .commit_done(fdhdCommitDoneInt),
+	  .commit_addr(fdhdCommitAddrInt), .commit_ready(diskCommitReady[0])
+	);
+
+	fdhd_cell_drive fdhd_ext (
+	  .clk(clk32), .reset_n(_systemReset && seFDHD), .c16_en(clk16_en_p),
+	  .cep(clk8_en_p), .cen(clk8_en_n), .enbl_n(fdhd_enable_n[1]), .sel(SEL), .ph(fdhd_pins),
+	  .disk_in(insertDisk[1] && seFDHD), .image_loaded(fdhdImageLoaded[1]), .img_ds(mediaSides[1]), .img_800k(img800k[1]),
+	  .img_tags(diskTags[1]), .img_mfm(diskMFM[1]), .img_hd(diskHD[1]),
+	  .wprot(writeProtect[1]), .dc42(diskDC42[1]),
+	  .moof_bytes(diskMoofBytes[45:23]), .moof_period(diskMoofPeriod[45:23]),
+	  .wrreq_n(fdhd_wrreq_n), .wrdata(fdhd_wrdata), .sense(fdhd_sense[1]),
+	  .eject(fdhdEject[1]), .motor(fdhdMotor[1]),
+	  .read_addr(fdhdReadAddrExt), .read_ack(dskReadAckExt && seFDHD), .read_data(memoryDataIn[7:0]),
+	  .write_addr(fdhdWriteAddrExt), .write_data(fdhdWriteDataExt), .write_req(fdhdWriteReqExt),
+	  .write_ack(dskWriteAckExt && seFDHD), .commit_done(fdhdCommitDoneExt),
+	  .commit_addr(fdhdCommitAddrExt), .commit_ready(diskCommitReady[1])
 	);
 
 	// SCC

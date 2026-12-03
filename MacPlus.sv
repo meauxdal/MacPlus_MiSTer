@@ -1220,6 +1220,10 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.moof({ldr_ext_is_moof, ldr_int_is_moof}),
 	.seFDHD(seFDHD),
 	.diskMoofBytes({ext_moof_bytes, int_moof_bytes}),
+	.fdhdImageLoaded({dsk_ext_loaded, dsk_int_loaded}),
+	.diskMoofPeriod({ldr_ext_moof_period, ldr_int_moof_period}),
+	.diskDC42({ldr_ext_dc42, ldr_int_dc42}),
+	.diskCommitReady({wr_ext_ready, wr_int_ready}),
 	.diskMFM({dsk_ext_mfm, dsk_int_mfm}),
 	.diskHD({dsk_ext_hd, dsk_int_hd}),
 	.diskEject(diskEject),
@@ -1299,6 +1303,8 @@ assign sd_buff_din[3] = wr_ext_sd_buff_din;
 
 // wr_*_busy: a queued or in-flight sd_wr, folded into LED_USER below
 wire wr_int_busy, wr_ext_busy;
+wire wr_int_ready, wr_ext_ready;
+wire [22:0] ldr_int_moof_period, ldr_ext_moof_period;
 
 wire        ldr_int_done, ldr_ext_done;
 wire        ldr_int_busy, ldr_ext_busy;
@@ -1337,6 +1343,7 @@ floppy_loader ldr_int
 	.media_ds(ldr_int_media_ds),
 	.is_moof(ldr_int_is_moof),
 	.is_moof_hd(ldr_int_moof_hd),
+	.moof_period(ldr_int_moof_period),
 	.is_dc42(ldr_int_dc42),
 	.has_tags(ldr_int_tags),
 	.busy(ldr_int_busy)
@@ -1370,6 +1377,7 @@ floppy_loader ldr_ext
 	.media_ds(ldr_ext_media_ds),
 	.is_moof(ldr_ext_is_moof),
 	.is_moof_hd(ldr_ext_moof_hd),
+	.moof_period(ldr_ext_moof_period),
 	.is_dc42(ldr_ext_dc42),
 	.has_tags(ldr_ext_tags),
 	.busy(ldr_ext_busy)
@@ -1383,6 +1391,7 @@ floppy_sd_writer wr_int
 	.img_mounted(img_mounted[2]),
 
 	.commit_done(wc_int_commit_done),
+	.commit_ready(wr_int_ready),
 	.commit_addr(wc_int_commit_addr),
 
 	.readonly(ldr_int_readonly),
@@ -1414,6 +1423,7 @@ floppy_sd_writer wr_ext
 	.img_mounted(img_mounted[3]),
 
 	.commit_done(wc_ext_commit_done),
+	.commit_ready(wr_ext_ready),
 	.commit_addr(wc_ext_commit_addr),
 
 	.readonly(ldr_ext_readonly),
@@ -1472,15 +1482,19 @@ reg dsk_int_ss, dsk_ext_ss;  // 409,600-byte or 400K MOOF image inserted
 
 // MFM media is available through the SE FDHD's SWIM.
 reg dsk_int_mfm, dsk_ext_mfm;
-wire dsk_int_ins = dsk_int_ds || dsk_int_ss || (seFDHD && dsk_int_mfm);
-wire dsk_ext_ins = dsk_ext_ds || dsk_ext_ss || (seFDHD && dsk_ext_mfm);
+wire dsk_int_loaded = dsk_int_ds || dsk_int_ss || (seFDHD && dsk_int_mfm);
+wire dsk_ext_loaded = dsk_ext_ds || dsk_ext_ss || (seFDHD && dsk_ext_mfm);
+reg [1:0] floppy_ejected;
+wire dsk_int_ins = dsk_int_loaded && !floppy_ejected[0];
+wire dsk_ext_ins = dsk_ext_loaded && !floppy_ejected[1];
 wire dsk_int_hd = dsk_int_mfm && (ldr_int_moof_hd || ldr_int_size == 64'd1474560);
 wire dsk_ext_hd = dsk_ext_mfm && (ldr_ext_moof_hd || ldr_ext_size == 64'd1474560);
-wire [22:0] int_moof_bytes = ldr_int_is_moof && dsk_int_ins ? ldr_int_size[22:0] : 23'd0;
-wire [22:0] ext_moof_bytes = ldr_ext_is_moof && dsk_ext_ins ? ldr_ext_size[22:0] : 23'd0;
+wire [22:0] int_moof_bytes = ldr_int_is_moof && dsk_int_loaded ? ldr_int_size[22:0] : 23'd0;
+wire [22:0] ext_moof_bytes = ldr_ext_is_moof && dsk_ext_loaded ? ldr_ext_size[22:0] : 23'd0;
 
 // insertDisk goes true only once ldr_*_done fires (the whole image is in
-// SDRAM) and drops on a remount, so nothing reads mid-reload
+// SDRAM) and drops on eject or remount. Keep the format metadata after
+// a guest eject so pending SWIM writes can reach the backing image.
 always @(posedge clk_sys) begin
 	if (img_mounted[2]) begin
 		dsk_int_ds <= 1'b0;
@@ -1494,11 +1508,8 @@ always @(posedge clk_sys) begin
 		               (ldr_int_size == 64'd737280 || ldr_int_size == 64'd1474560);
 	end
 
-	if(diskEject[0]) begin
-		dsk_int_ds <= 0;
-		dsk_int_ss <= 0;
-		dsk_int_mfm <= 0;
-	end
+	if (img_mounted[2] || ldr_int_done) floppy_ejected[0] <= 0;
+	else if (diskEject[0]) floppy_ejected[0] <= 1;
 end	
 
 always @(posedge clk_sys) begin
@@ -1514,11 +1525,8 @@ always @(posedge clk_sys) begin
 		               (ldr_ext_size == 64'd737280 || ldr_ext_size == 64'd1474560);
 	end
 
-	if(diskEject[1]) begin
-		dsk_ext_ds <= 0;
-		dsk_ext_ss <= 0;
-		dsk_ext_mfm <= 0;
-	end
+	if (img_mounted[3] || ldr_ext_done) floppy_ejected[1] <= 0;
+	else if (diskEject[1]) floppy_ejected[1] <= 1;
 end
 
 // ROM slots are 512KB apart in the ROM region (rtl/sdram_map.vh)
