@@ -322,29 +322,31 @@ module se30_swim #(
   wire       rd_sel  = !ism && !l7_n && !l6_n && motor_dn;  // the data register as this access leaves the latches
   wire       vread   = hit && rd_sel && !dcd_active && async_m && rd_latch[7];
 
-  if (DCD) begin : dcd_read
-    reg [7:0] next_byte, bus_byte;
-    reg       bus_read;
-    wire      take_byte = hit && rd_sel && cpu_read;
-    assign dcd_read_data = bus_read ? bus_byte : next_byte;
-    // Consume a byte once, holding the read value until the CPU releases /DEV.
-    always @(posedge clk or negedge reset_n) begin
-      if (!reset_n) begin
-        next_byte <= 0; bus_byte <= 0; bus_read <= 0;
-      end else begin
-        if (!sel) bus_read <= 0;
-        if (take_byte && dcd_active) begin
-          bus_byte <= next_byte;
-          bus_read <= 1;
+  generate
+    if (DCD) begin : dcd_read
+      reg [7:0] next_byte, bus_byte;
+      reg       bus_read;
+      wire      take_byte = hit && rd_sel && cpu_read;
+      assign dcd_read_data = bus_read ? bus_byte : next_byte;
+      // Consume a byte once, holding the read value until the CPU releases /DEV.
+      always @(posedge clk or negedge reset_n) begin
+        if (!reset_n) begin
+          next_byte <= 0; bus_byte <= 0; bus_read <= 0;
+        end else begin
+          if (!sel) bus_read <= 0;
+          if (take_byte && dcd_active) begin
+            bus_byte <= next_byte;
+            bus_read <= 1;
+          end
+          if (!dcd_active) next_byte <= 0;
+          else if (dcd_byte_ready) next_byte <= dcd_data;
+          else if (take_byte) next_byte <= 0;
         end
-        if (!dcd_active) next_byte <= 0;
-        else if (dcd_byte_ready) next_byte <= dcd_data;
-        else if (take_byte) next_byte <= 0;
       end
+    end else begin : no_dcd
+      assign dcd_read_data = 8'h00;
     end
-  end else begin : no_dcd
-    assign dcd_read_data = 8'h00;
-  end
+  endgenerate
 
   always @(posedge clk or negedge reset_n) begin
     if (!reset_n) begin
