@@ -91,7 +91,7 @@ localparam CONF_STR = {
 	// match MacLC.sv's.
 	"D0SC4,ISOTO*CUEBINCHD,CD-ROM (ID 3);",
 	// Apple HD20 on the external floppy port, a hard disk image like SCSI
-	"D3SC5,HDAIMGVHD,HD20;",
+	"SC5,HDAIMGVHD,HD20;",
 	"-;",
 	// Model, CPU, Memory and SE FDHD drive configuration are sampled at reset.
 	// Three bits for six models.

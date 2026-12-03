@@ -183,7 +183,8 @@
 `timescale 1ns/1ps
 
 module se30_swim #(
-  parameter     MFM_WRITE = 1          // the ISM's write path (plan 5.16)
+  parameter     MFM_WRITE = 1,         // the ISM's write path (plan 5.16)
+  parameter     DCD = 0               // byte interface for a directly connected disk
 ) (
   input         clk,
   input         c16_en,                // FCLK: C16M
@@ -194,6 +195,12 @@ module se30_swim #(
   input   [3:0] rs,                    // A12-A9
   input   [7:0] wdata,                 // D31-24
   output  [7:0] rdata,
+
+  input         cpu_read,
+  input         dcd_selected,
+  input   [7:0] dcd_data,
+  input         dcd_byte_ready,
+  output        dcd_write,
 
   output  [3:0] ph_out,
   output  [3:0] ph_oe,
@@ -272,10 +279,12 @@ module se30_swim #(
   wire       mode_wr  = iwm_wr && !motor_dn;
 
   wire [7:0] rd_val;                   // the data register as read (the read path, below)
+  wire       dcd_active = DCD && dcd_selected && !ism;
+  wire [7:0] dcd_read_data;
   reg  [7:0] iwm_q;
   always @* begin
     case ({l7_n, l6_n})
-      2'b00: iwm_q = motor_dn ? rd_val : 8'hFF;                     // read data / read all ones
+      2'b00: iwm_q = motor_dn ? (dcd_active ? dcd_read_data : rd_val) : 8'hFF;
       2'b01: iwm_q = {sense, 1'b0, motor_dn, iwm_mode};             // status: bit 6 is MZ, reads 0
       2'b10: iwm_q = {wempty, unr_n, 6'h3F};                        // write-handshake: bits 5-0 read 1
       2'b11: iwm_q = 8'hFF;                                         // a write state: no register is read
@@ -311,7 +320,31 @@ module se30_swim #(
   reg  [7:0] stall_v;
   assign     rd_val  = async_m ? rd_latch : (stall != 0 ? stall_v : sr);
   wire       rd_sel  = !ism && !l7_n && !l6_n && motor_dn;  // the data register as this access leaves the latches
-  wire       vread   = hit && rd_sel && async_m && rd_latch[7];
+  wire       vread   = hit && rd_sel && !dcd_active && async_m && rd_latch[7];
+
+  if (DCD) begin : dcd_read
+    reg [7:0] next_byte, bus_byte;
+    reg       bus_read;
+    wire      take_byte = hit && rd_sel && cpu_read;
+    assign dcd_read_data = bus_read ? bus_byte : next_byte;
+    // Consume a byte once, holding the read value until the CPU releases /DEV.
+    always @(posedge clk or negedge reset_n) begin
+      if (!reset_n) begin
+        next_byte <= 0; bus_byte <= 0; bus_read <= 0;
+      end else begin
+        if (!sel) bus_read <= 0;
+        if (take_byte && dcd_active) begin
+          bus_byte <= next_byte;
+          bus_read <= 1;
+        end
+        if (!dcd_active) next_byte <= 0;
+        else if (dcd_byte_ready) next_byte <= dcd_data;
+        else if (take_byte) next_byte <= 0;
+      end
+    end
+  end else begin : no_dcd
+    assign dcd_read_data = 8'h00;
+  end
 
   always @(posedge clk or negedge reset_n) begin
     if (!reset_n) begin
@@ -358,6 +391,7 @@ module se30_swim #(
   // the buffer.
   wire [4:0] wcell = m8 ? 5'd16 : 5'd14;
   wire       wdreg = hit && !ism && iwm_wr && motor_dn;     // a data-register write
+  assign dcd_write = dcd_active && wdreg && !cpu_read;
   wire       wact  = !ism && l7 && motor_d;                // the write state
   wire       wload_now = wact && clk_en && wcnt == 5'd1 && wbits == 0;
 
