@@ -93,11 +93,12 @@ localparam CONF_STR = {
 	// Apple HD20 on the external floppy port, a hard disk image like SCSI
 	"D3SC5,HDAIMGVHD,HD20;",
 	"-;",
-	// Model, CPU and Memory are sampled at reset; Speed applies live.
+	// Model, CPU, Memory and SE FDHD drive configuration are sampled at reset.
 	// Three bits for six models.
 	"O13,Model,Plus,SE,512K,128K,512Ke,SE FDHD;",
 	"ODE,CPU,68000,68010,68020;",
 	"D1O4,Memory,1MB,4MB;",
+	"D4OST,SE FDHD Floppy 2,External FDHD,Upper FDHD,Upper 800K;",
 	"O5,Speed,8MHz,16MHz;",
 	"-;",
 
@@ -187,6 +188,7 @@ pll pll
 reg       status_mem;
 reg [1:0] status_cpu;
 reg [2:0] status_model;
+reg [1:0] status_fdhd_drive2;
 wire      pram_hold;   // a PRAM image load holds the Mac in reset
 reg       n_reset = 0;
 always @(posedge clk_sys) begin
@@ -203,6 +205,7 @@ always @(posedge clk_sys) begin
 			status_mem <= status[4];
 			status_cpu <= status[14:13];
 			status_model <= status[3:1];
+			status_fdhd_drive2 <= status[29:28];
 		end
 		else begin
 			n_reset <= 1;
@@ -776,15 +779,17 @@ always @(posedge clk_sys) begin
 end
 
 // Bit set = item unavailable, which is what uppercase D reads as.
-// Model, CPU and Memory wait for reset; bit 2 shows "Changes pending" until
+// Model, CPU, Memory and SE FDHD drive configuration wait for reset.
+// Bit 2 shows "Changes pending" until
 // the reset latches them, or loads a PRAM image mounted from the OSD.
 // Speed, CD and the other options apply live.
 wire osd_pending = (status[3:1]   != status_model) |
                    (status[14:13] != status_cpu)   |
                    (status[4]     != status_mem)   |
+                   (menu_seFDHD && status[29:28] != status_fdhd_drive2) |
                    pram_mount_deferred;
 
-assign status_menumask = {12'd0, menu_seFDHD, osd_pending, menu_ramSoldered, ~menu_scsiPresent};
+assign status_menumask = {11'd0, ~menu_seFDHD, menu_seFDHD, osd_pending, menu_ramSoldered, ~menu_scsiPresent};
 			  
 //
 // Serial Ports
@@ -1219,6 +1224,8 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	// MOOF bitstream images (floppy_moof.v)
 	.moof({ldr_ext_is_moof, ldr_int_is_moof}),
 	.seFDHD(seFDHD),
+	.fdhdDualInternal(status_fdhd_drive2 == 2'd1 || status_fdhd_drive2 == 2'd2),
+	.fdhdUpper800k(status_fdhd_drive2 == 2'd2),
 	.diskMoofBytes({ext_moof_bytes, int_moof_bytes}),
 	.fdhdImageLoaded({dsk_ext_loaded, dsk_int_loaded}),
 	.diskMoofPeriod({ldr_ext_moof_period, ldr_int_moof_period}),

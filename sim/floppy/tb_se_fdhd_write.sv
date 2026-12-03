@@ -1,18 +1,24 @@
 `timescale 1ns/1ps
-module tb_se_fdhd_write;
+module tb_se_fdhd_write #(parameter DRIVE = 0, DUAL_INTERNAL = 1);
     reg clk = 0, reset_n = 0, mounted = 0, image_loaded = 0, disk_in = 0, readonly = 0;
     always #5 clk = ~clk;
     reg [5:0] phase = 0;
     always @(posedge clk) phase <= phase + 1'b1;
     wire cep = phase[1:0] == 3;
     wire cen = phase[1:0] == 1;
-    wire read_ack = phase[5:2] == 4;
-    reg as_n = 1, lds_n = 1, uds_n = 1, lower = 1;
+    localparam OTHER = 1 - DRIVE;
+    wire [1:0] read_ack;
+    assign read_ack[DRIVE] = phase[5:2] == 4;
+    assign read_ack[OTHER] = phase[5:2] == 12;
+    reg as_n = 1, lds_n = 1, uds_n = 1, lower = 1, sel = 1;
+    reg dual_internal = 0, upper_800k = 0, second_mfm = 1;
+    reg other_inserted = 0, probe_disk = 0;
+    wire [7:0] via_pa = {2'b00, sel, lower, 4'b0000};
     reg [23:0] address = 0;
     reg [15:0] cpu_in = 0;
     wire select;
     wire [15:0] cpu_out;
-    wire [1:0] disk_eject;
+    wire [1:0] disk_eject, motor;
     addrDecoder decode(.configROMSize(2'b10), .scsiPresent(1'b1),
         .address(address), ._cpuAS(as_n), .memoryOverlayOn(1'b0), .selectIWM(select));
 
@@ -20,31 +26,63 @@ module tb_se_fdhd_write;
     localparam TRACK_OFFSET = 1536;
     localparam TRACK_CELLS = 16384;
     reg [7:0] sdram [0:IMAGE_BYTES-1], file_bytes [0:IMAGE_BYTES-1];
-    wire [21:0] read_addr, write_addr, fetch_addr, commit_addr;
-    wire [15:0] write_data, sd_data;
-    wire [1:0] write_ds;
-    wire write_req, commit_done, commit_ready, fetch_req, sd_wr, busy;
+    reg [7:0] other_image [0:IMAGE_BYTES-1];
+    wire [1:0][21:0] read_addr, slot_write_addr, slot_commit_addr;
+    wire [1:0][15:0] slot_write_data;
+    wire [1:0][1:0] slot_write_ds;
+    wire [1:0] slot_write_req, slot_commit_done;
+    wire [21:0] write_addr = slot_write_addr[DRIVE];
+    wire [21:0] commit_addr = slot_commit_addr[DRIVE];
+    wire [15:0] write_data = slot_write_data[DRIVE];
+    wire [15:0] sd_data;
+    wire [1:0] write_ds = slot_write_ds[DRIVE];
+    wire write_req = slot_write_req[DRIVE];
+    wire commit_done = slot_commit_done[DRIVE];
+    wire commit_ready, fetch_req, sd_wr, busy;
+    wire [21:0] fetch_addr;
     wire write_ack = write_req && phase == 6'd63;
     wire fetch_ack = fetch_req && !write_req && phase == 6'd63;
     wire [31:0] lba;
     reg sd_ack = 0, sd_stall = 0;
     reg [7:0] sd_addr = 0;
     integer commits = 0, blocks = 0, hits = 0;
-    wire [7:0] read_data = sdram[read_addr];
+    wire [7:0] read_data = read_ack[OTHER] ? other_image[read_addr[OTHER]] : sdram[read_addr[DRIVE]];
+    wire [1:0] disk_present, backing_loaded, protect, write_acks, commit_readies;
+    assign disk_present[DRIVE] = disk_in;
+    assign disk_present[OTHER] = other_inserted;
+    assign backing_loaded[DRIVE] = image_loaded;
+    assign backing_loaded[OTHER] = other_inserted;
+    assign protect[DRIVE] = readonly;
+    assign protect[OTHER] = 1'b0;
+    assign write_acks[DRIVE] = write_ack;
+    assign write_acks[OTHER] = 1'b0;
+    assign commit_readies[DRIVE] = commit_ready;
+    assign commit_readies[OTHER] = 1'b1;
+    wire target_valid = DRIVE == 0 ? dc.fdhd_int.trk_valid : dc.fdhd_second.trk_valid;
+    wire other_valid = OTHER == 0 ? dc.fdhd_int.trk_valid : dc.fdhd_second.trk_valid;
+    wire target_mfm = DRIVE == 0 ? dc.fdhd_int.drive.mfm : dc.fdhd_second.drive.mfm;
+    wire other_recording = OTHER == 0 ? dc.fdhd_int.drive.rec : dc.fdhd_second.drive.rec;
     dataController_top dc(
         .clk32(clk), .clk8_en_p(cep), .clk8_en_n(cen), .clk16_en_p(!phase[0]),
         .machineType(1'b1), ._systemReset(reset_n), .seFDHD(1'b1),
+        .fdhdDualInternal(dual_internal), .fdhdUpper800k(upper_800k),
         .cpuDataIn(cpu_in), .cpuAddrRegHi(address[12:9]), ._cpuUDS(uds_n), ._cpuLDS(lds_n),
         .cpuDataOut(cpu_out), .selectIWM(select), .memoryDataIn({read_data, read_data}),
-        .insertDisk({1'b0, disk_in}), .fdhdImageLoaded({1'b0, image_loaded}), .diskEject(disk_eject),
-        .img800k(2'b00), .mediaSides(2'b01), .diskTags(2'b00),
-        .diskDC42(2'b00), .diskMFM(2'b01), .diskHD(2'b01),
-        .diskMoofBytes({23'd0, 23'd3584}), .diskMoofPeriod({23'd0, 23'd156672}),
-        .writeProtect({1'b0, readonly}), .diskCommitReady({1'b0, commit_ready}),
-        .dskReadAddrInt(read_addr), .dskReadAckInt(read_ack), .dskReadAckExt(1'b0),
-        .dskWriteAddrInt(write_addr), .dskWriteDataInt(write_data), .dskWriteDsInt(write_ds),
-        .dskWriteReqInt(write_req), .dskWriteAckInt(write_ack), .dskWriteAckExt(1'b0),
-        .dskCommitDoneInt(commit_done), .dskCommitAddrInt(commit_addr)
+        .insertDisk(disk_present | {probe_disk, 1'b0}), .fdhdImageLoaded(backing_loaded | {probe_disk, 1'b0}),
+        .diskEject(disk_eject), .diskMotor(motor),
+        .img800k(2'b00), .mediaSides(2'b11), .diskTags(2'b00),
+        .diskDC42(2'b00), .diskMFM({second_mfm, 1'b1}), .diskHD({second_mfm, 1'b1}),
+        .diskMoofBytes({23'd3584, 23'd3584}), .diskMoofPeriod({23'd156672, 23'd156672}),
+        .writeProtect(protect), .diskCommitReady(commit_readies),
+        .dskReadAddrInt(read_addr[0]), .dskReadAckInt(read_ack[0]),
+        .dskReadAddrExt(read_addr[1]), .dskReadAckExt(read_ack[1]),
+        .dskWriteAddrInt(slot_write_addr[0]), .dskWriteAddrExt(slot_write_addr[1]),
+        .dskWriteDataInt(slot_write_data[0]), .dskWriteDataExt(slot_write_data[1]),
+        .dskWriteDsInt(slot_write_ds[0]), .dskWriteDsExt(slot_write_ds[1]),
+        .dskWriteReqInt(slot_write_req[0]), .dskWriteReqExt(slot_write_req[1]),
+        .dskWriteAckInt(write_acks[0]), .dskWriteAckExt(write_acks[1]),
+        .dskCommitDoneInt(slot_commit_done[0]), .dskCommitDoneExt(slot_commit_done[1]),
+        .dskCommitAddrInt(slot_commit_addr[0]), .dskCommitAddrExt(slot_commit_addr[1])
     );
     floppy_sd_writer #(.QDEPTH_BITS(1)) writer(
         .clk(clk), .reset(!reset_n), .img_mounted(mounted), .readonly(readonly), .loader_busy(1'b0),
@@ -54,7 +92,11 @@ module tb_se_fdhd_write;
         .sd_lba(lba), .sd_wr(sd_wr), .sd_ack(sd_ack), .sd_buff_addr(sd_addr), .sd_buff_din(sd_data), .busy(busy)
     );
     always @(posedge clk) begin
-        if (disk_eject[0]) disk_in <= 0;
+        if (disk_eject[DRIVE]) disk_in <= 0;
+        if (disk_eject[1]) probe_disk <= 0;
+        if (other_inserted && (disk_eject[OTHER] || other_recording ||
+                               slot_write_req[OTHER] || slot_commit_done[OTHER] || motor[OTHER]))
+            $fatal(1, "drive %0d command or write leaked to slot %0d", DRIVE+1, OTHER+1);
         if (dc.fdhd.hit) hits <= hits + 1;
         if (write_ack) begin
             if (write_ds != 2'b11) $fatal(1, "FDHD writes must use both lanes");
@@ -111,12 +153,20 @@ module tb_se_fdhd_write;
     function [7:0] payload(input integer offset);
         payload = (17*offset) ^ (offset >> 2);
     endfunction
+    function track_bit(input integer index);
+        track_bit = DRIVE == 0 ? dc.fdhd_int.encoder.tbuf[index] : dc.fdhd_second.encoder.tbuf[index];
+    endfunction
     task record_bytes(input full_sector);
         integer byte_index;
         @(negedge clk);
         // Start away from index and the end of the synthetic track.
-        dc.fdhd_int.drive.pos = 2500;
-        dc.fdhd_int.drive.acc = 0;
+        if (DRIVE == 0) begin
+            dc.fdhd_int.drive.pos = 2500;
+            dc.fdhd_int.drive.acc = 0;
+        end else begin
+            dc.fdhd_second.drive.pos = 2500;
+            dc.fdhd_second.drive.acc = 0;
+        end
         swim(10, 0); swim(6, 8'h18); swim(7, 8'h10);
         swim(7, 8'h01); swim(6, 8'h01); swim(10, 0);
         swim(0, 0); swim(0, 0); swim(7, 8'h08);
@@ -141,7 +191,7 @@ module tb_se_fdhd_write;
         repeat (80) @(negedge clk);
         for (i = 0; i < IMAGE_BYTES; i = i + 1) sdram[i] = file_bytes[i];
         image_loaded = 1; disk_in = 1;
-        wait(dc.fdhd_int.trk_valid);
+        wait(target_valid);
         @(negedge clk);
     endtask
     task check_sector;
@@ -152,7 +202,7 @@ module tb_se_fdhd_write;
         cell_index = 0;
         sync = 0;
         while (sync != 48'h448944894489 && cell_index < TRACK_CELLS - 515*16) begin
-            sync = {sync[46:0], dc.fdhd_int.encoder.tbuf[cell_index]};
+            sync = {sync[46:0], track_bit(cell_index)};
             cell_index = cell_index + 1;
         end
         if (sync != 48'h448944894489) $fatal(1, "missing remounted MFM data sync");
@@ -160,7 +210,7 @@ module tb_se_fdhd_write;
         for (byte_index = 0; byte_index < 515; byte_index = byte_index + 1) begin
             data_byte = 0;
             for (bit_index = 0; bit_index < 8; bit_index = bit_index + 1) begin
-                data_byte = {data_byte[6:0], dc.fdhd_int.encoder.tbuf[cell_index+1]};
+                data_byte = {data_byte[6:0], track_bit(cell_index+1)};
                 crc = (crc << 1) ^ ((crc[15] ^ data_byte[0]) ? 16'h1021 : 16'h0000);
                 cell_index = cell_index + 2;
             end
@@ -173,26 +223,47 @@ module tb_se_fdhd_write;
     initial begin
         // Keep the board's unrelated peripherals out of this fixture.
         force dc._cpuReset = reset_n;
-        force dc.driveSel = lower;
-        force dc.SEL = 1'b1;
+        force dc.via_pa_oe = 8'h30;
+        force dc.via_pa_o = via_pa;
         for (i = 0; i < IMAGE_BYTES; i = i + 1) file_bytes[i] = 0;
         for (i = 88; i < 248; i = i + 1) file_bytes[i] = 8'hff;
         file_bytes[88] = 0;
         {file_bytes[8], file_bytes[9], file_bytes[10], file_bytes[11]} = 32'h12345678;
         file_bytes[256] = 3; file_bytes[258] = 4; file_bytes[261] = 8'h40;
+        for (i = 0; i < IMAGE_BYTES; i = i + 1) begin
+            sdram[i] = file_bytes[i];
+            other_image[i] = file_bytes[i];
+        end
         repeat (6) @(negedge clk);
         reset_n = 1;
         access(9, 0, 0);
         if (hits != 0 || q != 8'hff) $fatal(1, "upper-byte access reached SWIM");
         access(9, 0, 1);
         access(11, 0, 1);
-        if (hits != 2 || dc.fdhd_enable_n != 2'b01) $fatal(1, "external select or bus strobe");
-        access(10, 0, 1);
-        if (hits != 3 || dc.fdhd_lower_enable_n || !dc.fdhd_enable_n[1]) $fatal(1, "lower select");
+        if (hits != 2 || dc.fdhd_enable_n !== 2'b01 ||
+            {dc.fdhd_second_enable_n, dc.fdhd_lower_enable_n} !== 2'b01)
+            $fatal(1, "external select or bus strobe");
         lower = 0;
-        #1 if (!dc.fdhd_lower_enable_n || !dc.fdhd_enable_n[1]) $fatal(1, "upper bay must be empty");
+        #1 if (dc.fdhd_second_enable_n !== 1'b0) $fatal(1, "PA4 affected external select");
+        dual_internal = 1;
+        #1 if ({dc.fdhd_second_enable_n, dc.fdhd_lower_enable_n} !== 2'b11)
+            $fatal(1, "external enable reached an internal bay");
+        dual_internal = 0;
         lower = 1;
+        access(10, 0, 1);
+        if (hits != 3 || {dc.fdhd_second_enable_n, dc.fdhd_lower_enable_n} !== 2'b10)
+            $fatal(1, "lower select");
+        lower = 0;
+        #1 if ({dc.fdhd_second_enable_n, dc.fdhd_lower_enable_n} !== 2'b11)
+            $fatal(1, "external configuration must leave upper bay empty");
+        dual_internal = 1;
+        #1 if ({dc.fdhd_second_enable_n, dc.fdhd_lower_enable_n} !== 2'b01)
+            $fatal(1, "upper PA4 select");
+        lower = 1;
+        #1 if ({dc.fdhd_second_enable_n, dc.fdhd_lower_enable_n} !== 2'b10)
+            $fatal(1, "lower PA4 select in dual internal configuration");
         reset_n = 0;
+        dual_internal = DUAL_INTERNAL;
         repeat (4) @(negedge clk);
         reset_n = 1;
         swim(8, 0); swim(13, 0); swim(15, 8'h17);
@@ -201,14 +272,43 @@ module tb_se_fdhd_write;
         if (!dc.fdhd.ism) $fatal(1, "SWIM did not enter ISM");
         swim(6, 8'h38); swim(5, 8'h20);
         for (p = 0; p < 16; p = p + 1) swim(3, params[8*p +: 8]);
-        swim(7, 8'h82);
-        force dc.SEL = 1'b0;
+        swim(7, DUAL_INTERNAL || DRIVE == 0 ? 8'h82 : 8'h84);
+        lower = DRIVE == 0;
+        if (DUAL_INTERNAL && DRIVE == 1) begin
+            sel = 0;
+            swim(4, 8'hf5); swim(15, 0);
+            if (q[3] !== 1'b1) $fatal(1, "upper FDHD identity");
+            upper_800k = 1;
+            swim(15, 0);
+            if (q[3] !== 1'b0) $fatal(1, "upper 800K identity");
+            sel = 1;
+            command(3'b001);
+            if (target_mfm !== 1'b0) $fatal(1, "upper 800K entered MFM mode");
+            probe_disk = 1;
+            swim(4, 8'hf0); swim(15, 0);
+            if (q[3] !== 1'b1 || target_valid !== 1'b0)
+                $fatal(1, "upper 800K accepted MFM media");
+            second_mfm = 0;
+            wait(target_valid);
+            swim(15, 0);
+            if (q[3] !== 1'b0) $fatal(1, "upper 800K did not see GCR media");
+            sel = 0;
+            command(3'b111);
+            swim(4, 8'hf3); swim(15, 0);
+            if (probe_disk || q[3] !== 1'b0) $fatal(1, "upper 800K did not complete eject");
+            upper_800k = 0;
+            second_mfm = 1;
+        end
+        other_inserted = 1;
+        sel = 0;
         command(3'b010); // motor on
-        force dc.SEL = 1'b1;
+        if (motor !== (2'b01 << DRIVE)) $fatal(1, "motor command did not select the target drive");
+        sel = 1;
         command(3'b001); // MFM mode
-        if (!dc.fdhd_int.drive.mfm) $fatal(1, "drive did not enter MFM mode");
-        force dc.SEL = 1'b0; // head zero
+        if (!target_mfm) $fatal(1, "drive did not enter MFM mode");
+        sel = 0; // head zero
         mount();
+        wait(other_valid);
         sd_stall = 1;
         record_bytes(1);
         command(3'b111); // eject before the SD queue can drain
@@ -231,7 +331,7 @@ module tb_se_fdhd_write;
         readonly = 1;
         mount();
         for (i = 0; i < TRACK_CELLS; i = i + 1)
-            if (dc.fdhd_int.encoder.tbuf[i] !== file_bytes[TRACK_OFFSET+i/8][7-i%8])
+            if (track_bit(i) !== file_bytes[TRACK_OFFSET+i/8][7-i%8])
                 $fatal(1, "remounted cell mismatch at %d", i);
         check_sector();
         record_bytes(0);
@@ -246,7 +346,8 @@ module tb_se_fdhd_write;
         sd_stall = 0;
         repeat (1024) @(negedge clk);
         if (blocks != 4 || busy || commits != 6) $fatal(1, "stale write after remount");
-        $display("PASS: SE SWIM bus and drive selection, HD MOOF sector CRC, eject, remount and protection");
+        $display("PASS: SE SWIM slot %0d (dual internal = %0d), HD MOOF sector CRC, eject, remount and protection",
+                 DRIVE+1, DUAL_INTERNAL);
         $finish;
     end
     initial begin #20000000; $fatal(1, "timeout"); end

@@ -30,11 +30,19 @@ The "Memory" option applies to the Plus and SE only; the SCSI, CD-ROM and CD Vol
 
 ## Floppy disk support
 
-Internal and external floppy disk drives are both supported. The first and second entries in the OSD correspond to the internal and external floppy disk drives, respectively.
+Floppy 1 in the OSD is the internal drive. Floppy 2 is the external drive by default.
 
-For SE FDHD, supply a 256 KiB SE FDHD ROM as `boot3.rom` in the MacPlus folder. Select **SE FDHD** and reset the core. Use System 6.0.3 or newer. The core models a SuperDrive in the lower internal bay and one on the external port. It uses the SE/30 SWIM and cell-buffered drive implementation for GCR and MFM reads and writes. HD20 is unavailable in the core's SE FDHD mode.
+For SE FDHD, supply a 256 KiB SE FDHD ROM as `boot3.rom` in the MacPlus folder and use System 6.0.3 or newer. Floppy 1 is the lower internal SuperDrive. Set **SE FDHD Floppy 2** and choose **Apply and reset** to use the desired configuration.
 
-The floppy slots accept 400 KB and 800 KB GCR images. Use raw sector images, read-only Disk Copy 4.2, or MOOF bitstreams up to 4 MiB. SE FDHD also accepts 720 KB and 1.44 MB raw or Disk Copy 4.2 images, and 1.44 MB MFM MOOFs.
+| Setting | Floppy 2 |
+| --- | --- |
+| External FDHD (default) | External SuperDrive, with the upper bay empty |
+| Upper FDHD | Upper internal SuperDrive |
+| Upper 800K | Upper internal 800K GCR drive, as in the Apple upgrade configuration |
+
+The upper-bay options leave the external floppy connector empty. SE FDHD uses the SE/30 SWIM and cell-buffered drive implementation. HD20 is unavailable in this model.
+
+The floppy slots accept 400 KB and 800 KB GCR images. Use raw sector images, read-only Disk Copy 4.2, or MOOF bitstreams up to 4 MiB. SE FDHD SuperDrive slots also accept 720 KB and 1.44 MB raw or Disk Copy 4.2 images, and 1.44 MB MFM MOOFs.
 
 Raw sector images and MOOF bitstreams are writable by default on IWM and SE FDHD models. Disk Copy 4.2 images remain read-only. Setting "Floppy Write Protect" to On write-protects disks inserted afterwards, like sliding a disk's write-protect tab; a disk that is already mounted keeps the state it was inserted with. An image marked read-only on the SD card, or a MOOF whose own write-protect flag is set, stays write-protected either way. Disks can be erased and reformatted from the Mac (Special > Erase Disk), One-Sided or Two-Sided; an 800k image erased One-Sided becomes a 400k volume.
 

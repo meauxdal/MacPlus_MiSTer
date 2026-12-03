@@ -57,8 +57,8 @@
 // EJECT
 //   Command $D sets the latch at $C and pulses `eject` (the loader takes
 //   the disk out, so /CSTIN rises); command $3 resets the latch - the
-//   SuperDrive's latch the ROM resets ($4082E4E2), not the 800K drive's
-//   self-clearing EJECT (plan 5.12.3).
+//   SuperDrive's latch the ROM resets ($4082E4E2). For an 800K drive the
+//   latch clears when the disk leaves (ERS 3.2.4.4).
 //
 // RECORDING (rung 3, plan 5.15.3; interval recording, plan 5.13.5)
 //   "When /WRTGATE is a zero, when /ENBL is a zero and if the inserted
@@ -114,6 +114,7 @@ module se30_fdhd #(
   input         enbl_n,
   input   [3:0] ph,                    // CA0, CA1, CA2, LSTRB
   input         sel,                   // VIA1 PA5
+  input         superdrive,            // 0 for the 800K GCR mechanism
   output        sense,                 // 1 when not enabled: the line's pull-up
 
   input         disk_in,               // a whole image is mounted
@@ -242,7 +243,7 @@ module se30_fdhd #(
       4'h2: bit_q = !motor_on;                    // $8 /MOTORON
       4'h3: bit_q = eject_latch;                  // $C the eject latch
       4'h4: bit_q = rd_reg;                       // $1 RDDATA, side 0
-      4'h5: bit_q = 1'b1;                         // $5 a SuperDrive
+      4'h5: bit_q = superdrive;                   // $5 a SuperDrive
       4'h6: bit_q = 1'b1;                         // $9 /SINGLE SIDE: 1, double-sided
       4'h7: bit_q = 1'b0;                         // $D /DRVIN: present
       4'h8: bit_q = !disk_in;                     // $2 /CSTIN
@@ -253,7 +254,7 @@ module se30_fdhd #(
       4'hC: bit_q = rd_reg;                       // $3 RDDATA, side 1
       4'hD: bit_q = mfm;                          // $7 MFM mode
       4'hE: bit_q = !ready;                       // $B /READY
-      4'hF: bit_q = !(disk_in && hd);             // $F 0: a high-density medium
+      4'hF: bit_q = !(superdrive && disk_in && hd); // $F 0: high density, 1: revised 800K
     endcase
   end
   assign sense = enbl_n ? 1'b1 : bit_q;
@@ -278,6 +279,7 @@ module se30_fdhd #(
       lstrb_d <= ph[3];
       disk_d  <= disk_in;
       eject   <= 0;
+      if (!superdrive && !disk_in) eject_latch <= 0;
 
       // recording (the header): one cell written a clock at most - a 0
       // when 1.5 cells pass with no transition, a 1 at a transition (owed
@@ -362,9 +364,11 @@ module se30_fdhd #(
                     if (!ph[2] && !motor_on) spin <= T_SPIN;
                     motor_on <= !ph[2];
                   end
-          3'b011: if (ph[2]) begin eject_latch <= 1; eject <= 1; end   // $D eject
-          3'b100: if (ph[2]) eject_latch <= 0;    // $3 reset the eject latch
-          3'b101: begin                           // $6 MFM / $7 GCR
+          3'b011: if (ph[2] && (superdrive || disk_in)) begin
+                    eject_latch <= 1; eject <= 1;  // $D eject
+                  end
+          3'b100: if (ph[2] && superdrive) eject_latch <= 0; // $3 reset the eject latch
+          3'b101: if (superdrive) begin            // $6 MFM / $7 GCR
                     if (mfm != !ph[2]) settle <= (settle > T_GRP) ? settle : T_GRP;   // a speed change
                     mfm <= !ph[2];
                   end
