@@ -12,6 +12,7 @@ module tb_se_fdhd_write #(parameter DRIVE = 0, DUAL_INTERNAL = 1);
     assign read_ack[OTHER] = phase[5:2] == 12;
     reg as_n = 1, lds_n = 1, uds_n = 1, lower = 1, sel = 1;
     reg dual_internal = 0, upper_800k = 0, second_mfm = 1;
+    reg hd20_mount = 0;
     reg other_inserted = 0, probe_disk = 0;
     wire [7:0] via_pa = {2'b00, sel, lower, 4'b0000};
     reg [23:0] address = 0;
@@ -65,8 +66,9 @@ module tb_se_fdhd_write #(parameter DRIVE = 0, DUAL_INTERNAL = 1);
     dataController_top dc(
         .clk32(clk), .clk8_en_p(cep), .clk8_en_n(cen), .clk16_en_p(!phase[0]),
         .machineType(1'b1), ._systemReset(reset_n), .seFDHD(1'b1),
+        .dcd_img_mounted(hd20_mount), .dcd_img_size(64'd20971520), .dcd_img_readonly(1'b0),
         .fdhdDualInternal(dual_internal), .fdhdUpper800k(upper_800k),
-        .cpuDataIn(cpu_in), .cpuAddrRegHi(address[12:9]), ._cpuUDS(uds_n), ._cpuLDS(lds_n),
+        .cpuDataIn(cpu_in), .cpuAddrRegHi(address[12:9]), ._cpuUDS(uds_n), ._cpuLDS(lds_n), ._cpuRW(1'b1),
         .cpuDataOut(cpu_out), .selectIWM(select), .memoryDataIn({read_data, read_data}),
         .insertDisk(disk_present | {probe_disk, 1'b0}), .fdhdImageLoaded(backing_loaded | {probe_disk, 1'b0}),
         .diskEject(disk_eject), .diskMotor(motor),
@@ -262,6 +264,25 @@ module tb_se_fdhd_write #(parameter DRIVE = 0, DUAL_INTERNAL = 1);
         lower = 1;
         #1 if ({dc.fdhd_second_enable_n, dc.fdhd_lower_enable_n} !== 2'b10)
             $fatal(1, "lower PA4 select in dual internal configuration");
+        @(negedge clk); hd20_mount = 1;
+        @(negedge clk); hd20_mount = 0;
+        lower = 0;
+        #1 if (dc.fdhd_dcd_selected || dc.fdhd_second_enable_n)
+            $fatal(1, "mounted HD20 interfered with upper internal select");
+        swim(11, 0); // external select, even with both internal bays configured
+        if (!dc.fdhd_dcd_selected || !dc.fdhd_second_enable_n || !dc.fdhd_lower_enable_n)
+            $fatal(1, "HD20 did not own the external port with two internal bays");
+        dual_internal = 0;
+        swim(1, 0); swim(2, 0); swim(5, 0); // DCD ID state 5
+        swim(13, 0);
+        if (q[7] !== 1'b0 || !dc.fdhd_second_enable_n)
+            $fatal(1, "HD20 ID or external floppy isolation");
+        swim(7, 0); swim(6, 0);
+        if (dc.fdhd_dcd_selected || dc.fdhd_second_enable_n)
+            $fatal(1, "LSTRB did not advance to the external floppy");
+        swim(10, 0); swim(11, 0);
+        if (!dc.fdhd_dcd_selected || !dc.fdhd_second_enable_n)
+            $fatal(1, "releasing /ENBL2 did not rewind the chain");
         reset_n = 0;
         dual_internal = DUAL_INTERNAL;
         repeat (4) @(negedge clk);
@@ -273,6 +294,13 @@ module tb_se_fdhd_write #(parameter DRIVE = 0, DUAL_INTERNAL = 1);
         swim(6, 8'h38); swim(5, 8'h20);
         for (p = 0; p < 16; p = p + 1) swim(3, params[8*p +: 8]);
         swim(7, DUAL_INTERNAL || DRIVE == 0 ? 8'h82 : 8'h84);
+        if (!DUAL_INTERNAL && DRIVE == 1) begin
+            if (!dc.fdhd_dcd_selected || !dc.fdhd_second_enable_n)
+                $fatal(1, "HD20 lost the head of the external chain in ISM mode");
+            command(3'b000); // advance before sending the external floppy a command
+            if (dc.fdhd_dcd_selected || dc.fdhd_second_enable_n)
+                $fatal(1, "ISM LSTRB did not select the external floppy behind the HD20");
+        end
         lower = DRIVE == 0;
         if (DUAL_INTERNAL && DRIVE == 1) begin
             sel = 0;

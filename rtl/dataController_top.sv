@@ -565,6 +565,11 @@ module dataController_top(
 	assign dskCommitDoneExt = seFDHD ? fdhdCommitDoneExt : iwmCommitDoneExt;
 	wire [21:0] iwmCommitAddrExt, fdhdCommitAddrExt;
 	assign dskCommitAddrExt = seFDHD ? fdhdCommitAddrExt : iwmCommitAddrExt;
+	wire dcd_present, dcd_byte_ready;
+	wire [7:0] dcd_read_data;
+	wire [2:0] iwm_dcd_phase;
+	wire iwm_dcd_enable_n, iwm_dcd_write;
+
 	iwm i(
 		.clk(clk32),
 		.cep(clk8_en_p),
@@ -614,17 +619,12 @@ module dataController_top(
 		.dskCommitDoneExt(iwmCommitDoneExt),
 		.dskCommitAddrExt(iwmCommitAddrExt),
 
-		.dcd_sd_lba(dcd_sd_lba),
-		.dcd_sd_rd(dcd_sd_rd),
-		.dcd_sd_wr(dcd_sd_wr),
-		.dcd_sd_ack(dcd_sd_ack),
-		.dcd_sd_buff_addr(dcd_sd_buff_addr),
-		.dcd_sd_buff_dout(dcd_sd_buff_dout),
-		.dcd_sd_buff_din(dcd_sd_buff_din),
-		.dcd_sd_buff_wr(dcd_sd_buff_wr),
-		.dcd_img_mounted(dcd_img_mounted),
-		.dcd_img_size(dcd_img_size),
-		.dcd_img_readonly(dcd_img_readonly)
+		.dcdPresent(dcd_present),
+		.readDataDcd(dcd_read_data),
+		.newByteReadyDcd(dcd_byte_ready),
+		.phaseDcd(iwm_dcd_phase),
+		.enableDcd_n(iwm_dcd_enable_n),
+		.writeReqDcd(iwm_dcd_write)
 	);
 
 
@@ -634,6 +634,36 @@ module dataController_top(
 	wire [1:0] fdhd_enable_n, fdhd_sense;
 	wire fdhd_wrdata, fdhd_wrreq_n;
 	wire [7:0] fdhd_rdata;
+	wire fdhd_dcd_write;
+	reg fdhd_chain_advanced, fdhd_lstrb_prev;
+	// /ENBL2 selects the head of the external chain. A falling LSTRB
+	// advances it to the external floppy until /ENBL2 is released.
+	always @(posedge clk32 or negedge _cpuReset) begin
+	  if (!_cpuReset) begin
+	    fdhd_lstrb_prev <= 0;
+	    fdhd_chain_advanced <= 0;
+	  end else begin
+	    fdhd_lstrb_prev <= fdhd_pins[3];
+	    if (fdhd_enable_n[1] || !dcd_present) fdhd_chain_advanced <= 0;
+	    else if (fdhd_lstrb_prev && !fdhd_pins[3]) fdhd_chain_advanced <= 1;
+	  end
+	end
+	wire fdhd_dcd_enable_n = fdhd_enable_n[1] || fdhd_chain_advanced;
+	wire fdhd_dcd_selected = dcd_present && !fdhd_dcd_enable_n;
+	wire [2:0] dcd_phase = seFDHD ? fdhd_pins[2:0] : iwm_dcd_phase;
+
+	dcd dcd0 (
+	  .clk(clk32), .cep(clk8_en_p), .cen(clk8_en_n), .turbo(turbo), ._reset(_cpuReset),
+	  .ca0(dcd_phase[0]), .ca1(dcd_phase[1]), .ca2(dcd_phase[2]),
+	  ._enable(seFDHD ? fdhd_dcd_enable_n : iwm_dcd_enable_n),
+	  .writeData(cpuDataIn[7:0]), .writeReq(seFDHD ? fdhd_dcd_write : iwm_dcd_write),
+	  .readData(dcd_read_data), .newByteReady(dcd_byte_ready), .present(dcd_present),
+	  .sd_lba(dcd_sd_lba), .sd_rd(dcd_sd_rd), .sd_wr(dcd_sd_wr), .sd_ack(dcd_sd_ack),
+	  .sd_buff_addr(dcd_sd_buff_addr), .sd_buff_dout(dcd_sd_buff_dout),
+	  .sd_buff_din(dcd_sd_buff_din), .sd_buff_wr(dcd_sd_buff_wr),
+	  .img_mounted(dcd_img_mounted), .img_size(dcd_img_size), .img_readonly(dcd_img_readonly)
+	);
+
 	wire fdhd_access = selectIWM && seFDHD && !_cpuLDS;
 	reg fdhd_access_seen;
 	always @(posedge clk32) begin
@@ -641,13 +671,17 @@ module dataController_top(
 	  else if (clk16_en_p) fdhd_access_seen <= 1;
 	end
 	assign fdhdDataOut = {8'hff, _cpuLDS ? 8'hff : fdhd_rdata};
-	se30_swim fdhd (
+	se30_swim #(.DCD(1)) fdhd (
 	  .clk(clk32), .c16_en(clk16_en_p), .reset_n(_cpuReset && seFDHD),
 	  .sel(fdhd_access), .strobe(!fdhd_access_seen), .rs(cpuAddrRegHi),
 	  .wdata(cpuDataIn[7:0]), .rdata(fdhd_rdata),
+	  .cpu_read(_cpuRW), .dcd_selected(fdhd_dcd_selected),
+	  // The link holds byte-ready until the next clk8_en_n pulse.
+	  .dcd_data(dcd_read_data), .dcd_byte_ready(dcd_byte_ready && clk8_en_n), .dcd_write(fdhd_dcd_write),
 	  .ph_out(fdhd_ph), .ph_oe(fdhd_ph_oe), .ph_in(fdhd_pins),
 	  .enbl1_n(fdhd_enable_n[0]), .enbl2_n(fdhd_enable_n[1]),
-	  .sense(&fdhd_sense), .wrdata(fdhd_wrdata), .wrreq_n(fdhd_wrreq_n),
+	  .sense((&fdhd_sense) && (!fdhd_dcd_selected || dcd_read_data[7])),
+	  .wrdata(fdhd_wrdata), .wrreq_n(fdhd_wrreq_n),
 	  .hdsel(), .dbg(), .dbg_vread()
 	);
 	assign fdhdAct = fdhdMotor;
@@ -655,7 +689,8 @@ module dataController_top(
 	// SE 820-0250-A GLU: /ENBL1 goes to J8 (PA4 high) or J7 (PA4 low).
 	// /ENBL2 goes directly to J6. Slot 2 backs either J7 or J6.
 	wire fdhd_lower_enable_n = fdhd_enable_n[0] || !driveSel;
-	wire fdhd_second_enable_n = fdhdDualInternal ? (fdhd_enable_n[0] || driveSel) : fdhd_enable_n[1];
+	wire fdhd_second_enable_n = fdhdDualInternal ? (fdhd_enable_n[0] || driveSel) :
+	                           (fdhd_enable_n[1] || fdhd_dcd_selected);
 	wire fdhd_second_superdrive = !(fdhdDualInternal && fdhdUpper800k);
 	wire fdhd_second_media_ok = fdhd_second_superdrive || !diskMFM[1];
 	fdhd_cell_drive fdhd_int (

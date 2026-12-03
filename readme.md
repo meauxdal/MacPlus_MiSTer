@@ -40,7 +40,7 @@ For SE FDHD, supply a 256 KiB SE FDHD ROM as `boot3.rom` in the MacPlus folder a
 | Upper FDHD | Upper internal SuperDrive |
 | Upper 800K | Upper internal 800K GCR drive, as in the Apple upgrade configuration |
 
-The upper-bay options leave the external floppy connector empty. SE FDHD uses the SE/30 SWIM and cell-buffered drive implementation. HD20 is unavailable in this model.
+The upper-bay options leave the external connector available for an HD20. SE FDHD uses the SE/30 SWIM and cell-buffered drive implementation.
 
 The floppy slots accept 400 KB and 800 KB GCR images. Use raw sector images, read-only Disk Copy 4.2, or MOOF bitstreams up to 4 MiB. SE FDHD SuperDrive slots also accept 720 KB and 1.44 MB raw or Disk Copy 4.2 images, and 1.44 MB MFM MOOFs.
 
@@ -66,7 +66,9 @@ A tool to create harddisk images (with working SCSI driver and partition table) 
 
 An Apple HD20, the hard disk that connects to the external floppy port, is selected from the "HD20" entry and takes the same .img or .vhd images as the SCSI disks. A floppy drive can be daisy-chained behind it, so the internal floppy, the HD20 and the external floppy are all usable at once. Capacity is not limited to the original's 20MB.
 
-A Plus or 512Ke boots from the HD20 directly. A 512K needs Apple's "Hard Disk 20" startup floppy, and a 128K cannot use the drive. With an HD20 mounted, a System without the HD20 driver cannot reach the external floppy, as on real hardware.
+A Plus or 512Ke boots from the HD20 directly. The SE and SE FDHD ROMs also include HD20 startup support. A 512K needs Apple's "Hard Disk 20" startup floppy, and a 128K cannot use the drive. With an HD20 mounted, a System without the HD20 driver cannot reach the external floppy, as on real hardware.
+
+On SE FDHD, **External FDHD** places Floppy 2 behind a mounted HD20. With either upper-bay setting, Floppy 2 stays internal and the HD20 has the external port to itself.
 
 ## CD-ROM support
 
