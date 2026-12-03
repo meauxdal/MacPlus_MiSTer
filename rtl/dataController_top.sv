@@ -95,6 +95,8 @@ module dataController_top(
 	input [1:0] mediaSides, // what the medium said at mount: see floppy.v
 	input [1:0] moof,       // the image is a MOOF bitstream: see floppy_moof.v
 	input seFDHD,
+	input fdhdDualInternal,
+	input fdhdUpper800k,
 	input [45:0] diskMoofBytes,
 	input [1:0] fdhdImageLoaded,
 	input [45:0] diskMoofPeriod,
@@ -653,11 +655,16 @@ module dataController_top(
 	);
 	assign fdhdAct = fdhdMotor;
 
-	// PA4 selects the lower internal bay. The upper bay is unpopulated.
+	// SE 820-0250-A GLU: /ENBL1 goes to J8 (PA4 high) or J7 (PA4 low).
+	// /ENBL2 goes directly to J6. Slot 2 backs either J7 or J6.
 	wire fdhd_lower_enable_n = fdhd_enable_n[0] || !driveSel;
+	wire fdhd_second_enable_n = fdhdDualInternal ? (fdhd_enable_n[0] || driveSel) : fdhd_enable_n[1];
+	wire fdhd_second_superdrive = !(fdhdDualInternal && fdhdUpper800k);
+	wire fdhd_second_media_ok = fdhd_second_superdrive || !diskMFM[1];
 	fdhd_cell_drive fdhd_int (
 	  .clk(clk32), .reset_n(_systemReset && seFDHD), .c16_en(clk16_en_p),
 	  .cep(clk8_en_p), .cen(clk8_en_n), .enbl_n(fdhd_lower_enable_n), .sel(SEL), .ph(fdhd_pins),
+	  .superdrive(1'b1),
 	  .disk_in(insertDisk[0] && seFDHD), .image_loaded(fdhdImageLoaded[0]), .img_ds(mediaSides[0]), .img_800k(img800k[0]),
 	  .img_tags(diskTags[0]), .img_mfm(diskMFM[0]), .img_hd(diskHD[0]),
 	  .wprot(writeProtect[0]), .dc42(diskDC42[0]),
@@ -670,10 +677,12 @@ module dataController_top(
 	  .commit_addr(fdhdCommitAddrInt), .commit_ready(diskCommitReady[0])
 	);
 
-	fdhd_cell_drive fdhd_ext (
+	fdhd_cell_drive fdhd_second (
 	  .clk(clk32), .reset_n(_systemReset && seFDHD), .c16_en(clk16_en_p),
-	  .cep(clk8_en_p), .cen(clk8_en_n), .enbl_n(fdhd_enable_n[1]), .sel(SEL), .ph(fdhd_pins),
-	  .disk_in(insertDisk[1] && seFDHD), .image_loaded(fdhdImageLoaded[1]), .img_ds(mediaSides[1]), .img_800k(img800k[1]),
+	  .cep(clk8_en_p), .cen(clk8_en_n), .enbl_n(fdhd_second_enable_n), .sel(SEL), .ph(fdhd_pins),
+	  .superdrive(fdhd_second_superdrive),
+	  .disk_in(insertDisk[1] && seFDHD && fdhd_second_media_ok),
+	  .image_loaded(fdhdImageLoaded[1] && fdhd_second_media_ok), .img_ds(mediaSides[1]), .img_800k(img800k[1]),
 	  .img_tags(diskTags[1]), .img_mfm(diskMFM[1]), .img_hd(diskHD[1]),
 	  .wprot(writeProtect[1]), .dc42(diskDC42[1]),
 	  .moof_bytes(diskMoofBytes[45:23]), .moof_period(diskMoofPeriod[45:23]),

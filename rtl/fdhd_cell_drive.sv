@@ -1,8 +1,8 @@
 // SE/30 drive/image path, adapted to the Plus byte-slot SDRAM interface.
 module fdhd_cell_drive (
     input clk, reset_n, c16_en, cep, cen,
-    input enbl_n, sel, input [3:0] ph,
-input disk_in, image_loaded, img_ds, img_800k, img_tags, img_mfm, img_hd, wprot, dc42,
+    input enbl_n, sel, superdrive, input [3:0] ph,
+    input disk_in, image_loaded, img_ds, img_800k, img_tags, img_mfm, img_hd, wprot, dc42,
     input [22:0] moof_bytes, moof_period,
     input wrreq_n, wrdata,
     output sense, eject, motor,
@@ -20,7 +20,7 @@ input disk_in, image_loaded, img_ds, img_800k, img_tags, img_mfm, img_hd, wprot,
     assign motor = drive_dbg[15];
     se30_fdhd drive (
         .clk(clk), .reset_n(reset_n), .c16_en(c16_en),
-        .enbl_n(enbl_n), .ph(ph), .sel(sel), .sense(sense),
+        .enbl_n(enbl_n), .ph(ph), .sel(sel), .superdrive(superdrive), .sense(sense),
         .disk_in(disk_in), .eject(eject), .hd(img_hd), .wprot(wprot),
         .cyl(cyl), .trk_cyl(trk_cyl), .trk_valid(trk_valid),
         .trk_addr(trk_addr), .trk_side(trk_side), .trk_bit(trk_bit),
