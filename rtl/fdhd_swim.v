@@ -64,12 +64,8 @@ module fdhd_swim
 	input _reset,
 	input selectSWIM,
 	input _cpuRW,
-	// BYTE LANE (Mac II adaptation, 2026-08-07): the LC V8 maps the SWIM on the
-	// UPPER byte only (even addresses) and gated every access on _cpuUDS. The
-	// Mac II's IWM/SWIM socket answers on EITHER strobe and picks the data byte
-	// from whichever lane is active — the convention rtl/iwm.v has always used
-	// here (iwmAccess = !_cpuLDS | !_cpuUDS). Keep that, or the ROM's byte
-	// accesses to the controller silently miss.
+	// The SE FDHD ROM uses odd-addressed byte accesses to the SWIM.
+	// Accept either strobe, using the lower byte when both are active.
 	input _cpuUDS,
 	input _cpuLDS,
 	input [15:0] dataIn,
@@ -140,10 +136,10 @@ module fdhd_swim
 	output [23:0] dbg_mfm_stall
 );
 
-	wire [7:0] dataInLo = !_cpuLDS ? dataIn[7:0] : dataIn[15:8];  // Mac II: active lane
+	wire [7:0] dataInLo = !_cpuLDS ? dataIn[7:0] : dataIn[15:8];
 	reg [7:0] dataOutLo;
-	// LC V8 reads the SWIM on the upper byte (D15-D8); lower byte is don't-care.
-	assign dataOut = { dataOutLo, dataOutLo };  // Mac II: replicate to both byte lanes
+	// Present the read byte on both lanes.
+	assign dataOut = { dataOutLo, dataOutLo };
 
 	// ================================================================
 	// ISM mode state
@@ -254,12 +250,10 @@ module fdhd_swim
 	wire ism_selonly_int = ism_mode && ism_drive_sel && (ism_mode_reg[2:1] != 2'b10);
 	wire ism_selonly_ext = ism_mode && (ism_mode_reg[2:1] == 2'b10);
 
-	// One CPU bus access = one ISM action. The 68k holds UDS across many cen
-	// ticks, so ISM register semantics (param auto-increment, FIFO pop/push,
-	// the IWM->ISM switch counter) must fire ONCE per access: latch the access
-	// while UDS is low, commit side effects on the deassert edge (acc_end).
-	// Read data stays stable through the access; effects land at its close.
-	wire       swim_acc = selectSWIM && ((_cpuUDS == 1'b0) || (_cpuLDS == 1'b0));
+	// The CPU can hold a data strobe across multiple cen ticks. Latch the
+	// access while the strobe is low and commit its side effects at acc_end
+	// so ISM reads and writes act once per access.
+	wire       swim_acc = selectSWIM && (!_cpuUDS || !_cpuLDS);
 	reg        swim_acc_d;
 	reg  [3:0] acc_addr_l;
 	reg        acc_rw_l;
@@ -700,7 +694,7 @@ module fdhd_swim
 		q6Next <= q6;
 		q7Next <= q7;
 
-		if (!ism_mode && selectSWIM == 1'b1 && _cpuUDS == 1'b0) begin
+		if (!ism_mode && swim_acc) begin
 			case (cpuAddrRegHi[3:1])
 				3'h0: // ca0
 					ca0Next <= cpuAddrRegHi[0];
@@ -851,7 +845,7 @@ module fdhd_swim
 			// to the data register if a drive is enabled, else to the IWM mode
 			// register. The IWM->ISM switch detector no longer lives here —
 			// it keys on offset-0xF accesses (F1), see below.
-			if (_cpuRW == 0 && selectSWIM == 1'b1 && _cpuUDS == 1'b0 && !ism_mode) begin
+			if (_cpuRW == 0 && swim_acc && !ism_mode) begin
 				if ({q7Next,q6Next} == 2'b11) begin
 					if (diskEnableExt | diskEnableInt)
 						writeData <= dataInLo;
@@ -860,7 +854,7 @@ module fdhd_swim
 				end
 			end
 
-			// --- SWIM access bookkeeping: latch the access while UDS is low;
+			// Latch the bus access while a data strobe is low;
 			// side effects commit once, at the deassert edge (acc_end).
 			swim_acc_d <= swim_acc;
 			if (swim_acc) begin
@@ -870,7 +864,7 @@ module fdhd_swim
 
 				// MAME's "any non-0xF SWIM access resets the switch counter" is
 				// applied LEVEL-wise, not at acc_end: cen is clk_sys/4, so two
-				// back-to-back CPU accesses can share a single sampled UDS-low
+				// back-to-back CPU accesses can share a single sampled strobe-low
 				// window and merge into one acc_end. A missed reset is the one
 				// error that matters here — it lets an unrelated run of mode
 				// register writes complete the 1,0,1,1 pattern and drop us into
@@ -1085,7 +1079,7 @@ module fdhd_swim
 	// ================================================================
 	// IWM read data latch (unchanged from original)
 	// ================================================================
-	wire iwmRead = (_cpuRW == 1'b1 && selectSWIM == 1'b1 && _cpuUDS == 1'b0 && !ism_mode);
+	wire iwmRead = (_cpuRW == 1'b1 && swim_acc && !ism_mode);
 	// Access-END edge, so the latch-clear one-shot fires once per read instead
 	// of being retriggered for the whole (E-paced, ~10 cen) VPA access — see
 	// the readLatchClearTimer comment below.
