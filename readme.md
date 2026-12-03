@@ -32,11 +32,11 @@ The "Memory" option applies to the Plus and SE only; the SCSI, CD-ROM and CD Vol
 
 Internal and external floppy disk drives are both supported. The first and second entries in the OSD correspond to the internal and external floppy disk drives, respectively.
 
-For SE FDHD, supply a 256 KiB SE FDHD ROM as `boot3.rom` in the MacPlus folder. Select **SE FDHD** and reset the core. Use System 6.0.3 or newer. The SE FDHD controller provides read-only floppy access and leaves HD20 unavailable.
+For SE FDHD, supply a 256 KiB SE FDHD ROM as `boot3.rom` in the MacPlus folder. Select **SE FDHD** and reset the core. Use System 6.0.3 or newer. SE FDHD uses the SE/30 SWIM and cell-buffered drive implementation, with GCR and MFM reads and writes. HD20 is unavailable on this model. Quartus resource use, timing, and MiSTer media operation for this port await hardware validation.
 
 The floppy slots accept 400 KB and 800 KB GCR images. Use raw sector images, read-only Disk Copy 4.2, or MOOF bitstreams up to 4 MiB. SE FDHD also accepts 720 KB and 1.44 MB raw or Disk Copy 4.2 images, and 1.44 MB MFM MOOFs.
 
-With the IWM models, floppy disk images are writable by default. Setting "Floppy Write Protect" to On write-protects disks inserted afterwards, like sliding a disk's write-protect tab; a disk that is already mounted keeps the state it was inserted with. An image marked read-only on the SD card, or a MOOF whose own write-protect flag is set, stays write-protected either way. Disks can be erased and reformatted from the Mac (Special > Erase Disk), One-Sided or Two-Sided; an 800k image erased One-Sided becomes a 400k volume.
+Raw sector images and MOOF bitstreams are writable by default on IWM and SE FDHD models. Disk Copy 4.2 images remain read-only. Setting "Floppy Write Protect" to On write-protects disks inserted afterwards, like sliding a disk's write-protect tab; a disk that is already mounted keeps the state it was inserted with. An image marked read-only on the SD card, or a MOOF whose own write-protect flag is set, stays write-protected either way. Disks can be erased and reformatted from the Mac (Special > Erase Disk), One-Sided or Two-Sided; an 800k image erased One-Sided becomes a 400k volume.
 
 Floppy disk images cannot be loaded while the Mac accesses a floppy disk. Thus, it's recommended to wait for the desktop to appear until a second floppy can be inserted. Before loading a different disk image, it's recommended to eject the previously inserted disk image from within the OS.
 
@@ -103,3 +103,5 @@ The Mac keeps settings such as the sound volume, the mouse and keyboard settings
 - when you mount a different image while the Mac is running, shows "Changes pending" and switches to the new image at the next reset. The running Mac's settings are not saved into the new file.
 
 "Clear PRAM and reset" under Advanced clears PRAM, and the mounted image with it, then restarts the Mac, which writes its default settings. The Plus ROM has no keyboard shortcut for this, and the original's equivalent was removing the battery.
+
+The SE FDHD cell path uses unmodified `se30_swim.v`, `se30_fdhd.v`, `se30_flp_encoder.v`, and `se30_flp_decoder.v` from the SE/30 family at `758421c`. `fdhd_cell_drive.sv` adapts its word requests to the Plus SDRAM byte slots and connects writeback to the existing image writer. Run the focused integration, MOOF metadata, and Plus IWM bounds regressions with `sh sim/floppy/run.sh` from the repository root using Icarus Verilog.

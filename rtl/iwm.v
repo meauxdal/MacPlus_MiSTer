@@ -54,6 +54,7 @@ module iwm
 	input [1:0] diskTags,
 	input drive800k,        // drive mechanism: see floppy.v's port comment
 	input [1:0] mediaSides, // what the medium said at mount: see floppy.v
+	input [45:0] diskMoofBytes,
 	input [1:0] moof,       // the image is a MOOF bitstream: see floppy_moof.v
 	input [8:0] disk_pwm,   // spindle duty index 0..399: see floppy.v's tachometer
 	
@@ -203,6 +204,7 @@ module iwm
 		.drive800k(drive800k),
 		.mediaSides(mediaSides[0]),
 		.moof(moof[0]),
+		.moofBytes(diskMoofBytes[22:0]),
 		.disk_pwm(disk_pwm),
 		.diskEject(diskEject[0]),
 
@@ -253,6 +255,7 @@ module iwm
 		.drive800k(drive800k),
 		.mediaSides(mediaSides[1]),
 		.moof(moof[1]),
+		.moofBytes(diskMoofBytes[45:23]),
 		.disk_pwm(disk_pwm),
 		.diskEject(diskEject[1]),
 

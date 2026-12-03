@@ -32,6 +32,7 @@ module floppy_sd_writer #(
 
 	// commit notice from floppy_write_committer, via floppy.v/iwm.v/
 	// dataController_top.sv's dskCommit* ports
+	output            commit_ready,
 	input             commit_done,
 	input      [21:0] commit_addr,  // image byte offset of sector byte 0
 
@@ -69,6 +70,7 @@ module floppy_sd_writer #(
 
 	wire accept = commit_done && !readonly;
 	wire push   = accept && !full;
+	assign commit_ready = !full && !readonly && !loader_busy;
 
 	always @(posedge clk) begin
 		if (push) q_mem[wr_ptr[QDEPTH_BITS-1:0]] <= commit_addr[21:9];

@@ -1220,6 +1220,9 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.moof({ldr_ext_is_moof, ldr_int_is_moof}),
 	.seFDHD(seFDHD),
 	.diskMoofBytes({ext_moof_bytes, int_moof_bytes}),
+	.diskMoofPeriod({ldr_ext_moof_period, ldr_int_moof_period}),
+	.diskDC42({ldr_ext_dc42, ldr_int_dc42}),
+	.diskCommitReady({wr_ext_ready, wr_int_ready}),
 	.diskMFM({dsk_ext_mfm, dsk_int_mfm}),
 	.diskHD({dsk_ext_hd, dsk_int_hd}),
 	.diskEject(diskEject),
@@ -1299,6 +1302,8 @@ assign sd_buff_din[3] = wr_ext_sd_buff_din;
 
 // wr_*_busy: a queued or in-flight sd_wr, folded into LED_USER below
 wire wr_int_busy, wr_ext_busy;
+wire wr_int_ready, wr_ext_ready;
+wire [22:0] ldr_int_moof_period, ldr_ext_moof_period;
 
 wire        ldr_int_done, ldr_ext_done;
 wire        ldr_int_busy, ldr_ext_busy;
@@ -1337,6 +1342,7 @@ floppy_loader ldr_int
 	.media_ds(ldr_int_media_ds),
 	.is_moof(ldr_int_is_moof),
 	.is_moof_hd(ldr_int_moof_hd),
+	.moof_period(ldr_int_moof_period),
 	.is_dc42(ldr_int_dc42),
 	.has_tags(ldr_int_tags),
 	.busy(ldr_int_busy)
@@ -1370,6 +1376,7 @@ floppy_loader ldr_ext
 	.media_ds(ldr_ext_media_ds),
 	.is_moof(ldr_ext_is_moof),
 	.is_moof_hd(ldr_ext_moof_hd),
+	.moof_period(ldr_ext_moof_period),
 	.is_dc42(ldr_ext_dc42),
 	.has_tags(ldr_ext_tags),
 	.busy(ldr_ext_busy)
@@ -1383,6 +1390,7 @@ floppy_sd_writer wr_int
 	.img_mounted(img_mounted[2]),
 
 	.commit_done(wc_int_commit_done),
+	.commit_ready(wr_int_ready),
 	.commit_addr(wc_int_commit_addr),
 
 	.readonly(ldr_int_readonly),
@@ -1414,6 +1422,7 @@ floppy_sd_writer wr_ext
 	.img_mounted(img_mounted[3]),
 
 	.commit_done(wc_ext_commit_done),
+	.commit_ready(wr_ext_ready),
 	.commit_addr(wc_ext_commit_addr),
 
 	.readonly(ldr_ext_readonly),
