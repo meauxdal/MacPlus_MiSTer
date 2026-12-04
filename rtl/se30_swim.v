@@ -163,8 +163,9 @@
 //   address is the chip's read, side effects included, and a CPU read of
 //   a write address is the chip's write of whatever the lanes hold
 //   (wdata here; undefined on the board).  Latches, writes and read side
-//   effects land at the strobe; rdata is combinational throughout and,
-//   in the IWM set, is the register the latches select AS THIS ACCESS
+//   effects land at the strobe. Reads with side effects hold the value
+//   sampled at that strobe until /DEV is released. In the IWM set,
+//   the access returns the register the latches select AS THIS ACCESS
 //   LEAVES THEM ("the new state will select the register", User's Ref
 //   p. 10).
 //
@@ -324,20 +325,13 @@ module se30_swim #(
 
   generate
     if (DCD) begin : dcd_read
-      reg [7:0] next_byte, bus_byte;
-      reg       bus_read;
+      reg [7:0] next_byte;
       wire      take_byte = hit && rd_sel && cpu_read;
-      assign dcd_read_data = bus_read ? bus_byte : next_byte;
-      // Consume a byte once, holding the read value until the CPU releases /DEV.
+      assign dcd_read_data = next_byte;
       always @(posedge clk or negedge reset_n) begin
         if (!reset_n) begin
-          next_byte <= 0; bus_byte <= 0; bus_read <= 0;
+          next_byte <= 0;
         end else begin
-          if (!sel) bus_read <= 0;
-          if (take_byte && dcd_active) begin
-            bus_byte <= next_byte;
-            bus_read <= 1;
-          end
           if (!dcd_active) next_byte <= 0;
           else if (dcd_byte_ready) next_byte <= dcd_data;
           else if (take_byte) next_byte <= 0;
@@ -461,7 +455,25 @@ module se30_swim #(
     endcase
   end
 
-  assign rdata = ism ? ism_q : iwm_q;
+  wire [7:0] read_value = ism ? ism_q : iwm_q;
+  wire       latch_read = hit && cpu_read &&
+                          (ism ? (rs >= 4'd8 && rs <= 4'd11) :
+                                 (rd_sel && (async_m || dcd_active)));
+  reg [7:0]  bus_byte;
+  reg        bus_read;
+  // The Mac SE CPU samples after the strobe that consumes the byte.
+  always @(posedge clk or negedge reset_n) begin
+    if (!reset_n) begin
+      bus_byte <= 0;
+      bus_read <= 0;
+    end else if (!sel) begin
+      bus_read <= 0;
+    end else if (latch_read) begin
+      bus_byte <= read_value;
+      bus_read <= 1;
+    end
+  end
+  assign rdata = bus_read ? bus_byte : read_value;
 
   // ------------------------------------------------- the ISM read path
   wire        ism_rd   = ism && !ism_mode[4];                 // read mode

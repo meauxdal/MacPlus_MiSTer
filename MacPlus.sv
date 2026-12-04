@@ -863,6 +863,7 @@ wire snd_advance;
 // floppy disk image interface
 wire dskReadAckInt;
 wire [21:0] dskReadAddrInt, dskReadAddrIntImage;
+// Both floppy controllers supply offsets from the start of the image payload.
 assign dskReadAddrInt = dskReadAddrIntImage + (ldr_int_dc42 ? 22'd84 : 22'd0);
 wire dskReadAckExt;
 wire [21:0] dskReadAddrExt, dskReadAddrExtImage;
@@ -1229,7 +1230,6 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.diskMoofBytes({ext_moof_bytes, int_moof_bytes}),
 	.fdhdImageLoaded({dsk_ext_loaded, dsk_int_loaded}),
 	.diskMoofPeriod({ldr_ext_moof_period, ldr_int_moof_period}),
-	.diskDC42({ldr_ext_dc42, ldr_int_dc42}),
 	.diskCommitReady({wr_ext_ready, wr_int_ready}),
 	.diskMFM({dsk_ext_mfm, dsk_int_mfm}),
 	.diskHD({dsk_ext_hd, dsk_int_hd}),
