@@ -2,7 +2,7 @@
 module fdhd_cell_drive (
     input clk, reset_n, c16_en, cep, cen,
     input enbl_n, sel, superdrive, input [3:0] ph,
-    input disk_in, image_loaded, img_ds, img_800k, img_tags, img_mfm, img_hd, wprot, dc42,
+    input disk_in, image_loaded, img_ds, img_800k, img_tags, img_mfm, img_hd, wprot,
     input [22:0] moof_bytes, moof_period,
     input wrreq_n, wrdata,
     output sense, eject, motor,
@@ -114,7 +114,7 @@ module fdhd_cell_drive (
             word_data <= 0;
         end else case (state)
             0: if (enc_req && !read_ack && !slot_ack) begin
-                byte_addr <= {enc_addr[20:0], 1'b0} + (dc42 ? 22'd84 : 22'd0);
+                byte_addr <= {enc_addr[20:0], 1'b0};
                 state <= 1;
             end
             1: if (cep && slot_ack) begin

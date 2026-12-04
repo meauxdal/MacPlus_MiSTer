@@ -31,7 +31,7 @@ module tb_fdhd_cell_drive;
         .enbl_n(1'b1), .sel(1'b0), .superdrive(1'b1), .ph(4'b0),
         .disk_in(disk_in), .image_loaded(disk_in),
         .img_ds(1'b0), .img_800k(1'b0), .img_tags(1'b0), .img_mfm(1'b0),
-        .img_hd(1'b0), .wprot(1'b0), .dc42(1'b0),
+        .img_hd(1'b0), .wprot(1'b0),
         .moof_bytes(23'd2048), .moof_period(23'd313344),
         .wrreq_n(1'b1), .wrdata(1'b1), .sense(), .eject(), .motor(),
         .read_addr(addr), .read_ack(slot), .read_data(data),

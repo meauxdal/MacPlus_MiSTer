@@ -73,7 +73,7 @@ module tb_se_fdhd_write #(parameter DRIVE = 0, DUAL_INTERNAL = 1);
         .insertDisk(disk_present | {probe_disk, 1'b0}), .fdhdImageLoaded(backing_loaded | {probe_disk, 1'b0}),
         .diskEject(disk_eject), .diskMotor(motor),
         .img800k(2'b00), .mediaSides(2'b11), .diskTags(2'b00),
-        .diskDC42(2'b00), .diskMFM({second_mfm, 1'b1}), .diskHD({second_mfm, 1'b1}),
+        .diskMFM({second_mfm, 1'b1}), .diskHD({second_mfm, 1'b1}),
         .diskMoofBytes({23'd3584, 23'd3584}), .diskMoofPeriod({23'd156672, 23'd156672}),
         .writeProtect(protect), .diskCommitReady(commit_readies),
         .dskReadAddrInt(read_addr[0]), .dskReadAckInt(read_ack[0]),
