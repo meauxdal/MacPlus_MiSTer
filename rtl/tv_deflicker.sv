@@ -1,7 +1,8 @@
 // Centered vertical filter on the CRT-only progressive capture stream.
 // Every mode delays one row; the last row drains during vertical blanking.
 // Two row histories share synchronous RAM with explicit write forwarding.
-// Edges replicate the nearest row; histories never cross frames.
+// Edges convolve into black guardbands (0 fed to the missing tap), per
+// Apple US 5,005,011; histories never cross frames.
 // mode is synchronous to clk and latched on the input frame marker.
 module tv_deflicker (
     input wire clk, reset, ce, de, line_start, frame_start,
@@ -52,15 +53,15 @@ always @* row_q=forward_q ? forwarded_q : ram_q;
 always @(posedge clk)
     if (write_q && !reset) rows[addr_q]<=row_write_data;
 wire [23:0] center=row_q[47:24];
-wire [23:0] above=first_q ? center : row_q[23:0];
-wire [23:0] below=flush_q ? center : below_q;
+wire [23:0] above=first_q ? 24'd0 : row_q[23:0];
+wire [23:0] below=flush_q ? 24'd0 : below_q;
 function automatic [7:0] blend(input [7:0] a,c,b, input [1:0] strength);
     begin
         if (strength==0) blend=c;
         else if (strength==1) begin
             blend=8'(({3'd0,a}+({3'd0,c}<<2)+({3'd0,c}<<1)+{3'd0,b}+11'd4)>>3);
         end else begin
-            blend=8'(({3'd0,a}+({3'd0,c}<<1)+{3'd0,b}+11'd2)>>2);
+            blend=8'(({3'd0,a}+({3'd0,c}<<1)+{3'd0,b})>>2);
         end
     end
 endfunction
