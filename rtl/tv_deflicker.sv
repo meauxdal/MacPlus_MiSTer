@@ -69,7 +69,9 @@ function automatic [7:0] blend(input [7:0] a,c,b, input [1:0] strength);
         end else begin                                     // Sharp: 1-4-1/6, truncate
             // (sum*683)>>12 == floor(sum/6) exactly for sum in 0..1530
             // (683/4096 overshoots 1/6 by <0.13, never crossing an integer).
-            blend=8'((({3'd0,a}+({3'd0,c}<<2)+{3'd0,b})*11'd683)>>12);
+            // The product needs 21 bits; widen before multiplying, since
+            // the cast makes its operand self-determined (11 bits -> 0).
+            blend=8'(((22'(a)+(22'(c)<<2)+22'(b))*22'd683)>>12);
         end
     end
 endfunction
