@@ -7,7 +7,10 @@
 // Adaptive mode (3) keeps the 1-2-1 baseline but sharpens to 1-4-1 where a
 // repeating vertical pattern is detected (title-bar stripes, 1px strokes):
 // the US 5,005,011 adaptive-sharpen half. Detection is a luma extremum in
-// the 3-tap window and drives one kernel choice for all three channels.
+// the 3-tap window that also holds, at the same level, in the previous
+// column; it drives one kernel choice for all three channels. The column
+// check rejects period-2 dither (the 50% desktop checkerboard flips every
+// pixel), which a vertical window alone cannot tell from a 1px line.
 module tv_deflicker (
     input wire clk, reset, ce, de, line_start, frame_start,
     input wire [9:0] width,
@@ -88,8 +91,16 @@ localparam [7:0] FLAT_TH=8'd48; // max |above-below| for the neighbours to match
 wire [7:0] luma_a=luma(above[23:16],above[15:8],above[7:0]);
 wire [7:0] luma_c=luma(center[23:16],center[15:8],center[7:0]);
 wire [7:0] luma_b=luma(below[23:16],below[15:8],below[7:0]);
-wire stripe=absdiff(luma_c,luma_a)>=EDGE_TH && absdiff(luma_c,luma_b)>=EDGE_TH &&
-            absdiff(luma_a,luma_b)<=FLAT_TH;
+wire vext=absdiff(luma_c,luma_a)>=EDGE_TH && absdiff(luma_c,luma_b)>=EDGE_TH &&
+          absdiff(luma_a,luma_b)<=FLAT_TH;
+// Horizontal check against the previous output column (causal: a right
+// neighbour would cost a pixel of output delay). A stripe is horizontally
+// uniform, so the left column must also be a vertical extremum at a matching
+// luma; a checkerboard alternates and fails. The first column of a line has
+// no left neighbour and is not sharpened, nor is the left end of a stroke.
+reg [7:0] prev_luma=0;
+reg prev_vext=0;
+wire stripe=vext && prev_vext && !line_q && absdiff(luma_c,prev_luma)<=FLAT_TH;
 // Adaptive mode (3) picks 1-4-1 at stripes, 1-2-1 elsewhere; others pass through.
 wire [1:0] kern=(frame_mode!=2'd3) ? frame_mode : (stripe ? 2'd3 : 2'd2);
 assign out_reset=reset || abort_frame;
@@ -104,6 +115,9 @@ always @(posedge clk) begin
         out_rgb<={blend(above[23:16],center[23:16],below[23:16],kern),
                   blend(above[15:8],center[15:8],below[15:8],kern),
                   blend(above[7:0],center[7:0],below[7:0],kern)};
+        if (pending) begin
+            prev_luma<=luma_c; prev_vext<=vext;
+        end
         pending<=0;
         if (start) begin
             // Abort an unfinished old image before accepting a new one.
