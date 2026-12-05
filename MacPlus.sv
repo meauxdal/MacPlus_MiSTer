@@ -107,7 +107,8 @@ localparam CONF_STR = {
 	"P1,Video;",
 	"P1-;",
 	`ifdef MAC_TV525
-	"P1O1A1B,Deflicker,Strong,Mild,Off,Convolution;",
+	// bits 27:26 (Q,R); Apple's name for its interlace filter (US 5,005,011)
+	"P1OQR,Convolution,Strong,Mild,Off,Adaptive;",
 	`endif
 	"P1O78,Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"P1OBC,Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
@@ -342,7 +343,7 @@ wire tv_hs, tv_vs, tv_de, tv_field;
 wire [1:0] tv_filter_mode = status[27:26] == 2'd0 ? 2'd2 : // Strong   -> 1-2-1
                             status[27:26] == 2'd1 ? 2'd1 : // Mild     -> 1-6-1
                             status[27:26] == 2'd2 ? 2'd0 : // Off
-                                                    2'd3;  // Convolution -> adaptive 1-2-1 + 1-4-1
+                                                    2'd3;  // Adaptive -> 1-2-1, 1-4-1 at edges
 (* altera_attribute="-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS", preserve, dont_merge *) reg [1:0] tv_filter_meta=2, tv_filter_sync=2;
 always @(posedge clk_sys) begin
 	tv_filter_meta <= tv_filter_mode;
