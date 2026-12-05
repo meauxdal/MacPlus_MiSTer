@@ -80,7 +80,7 @@ localparam CONF_STR = {
 	"S3,DSKIM*MO*DC*,Floppy 2;",
 	// acts like a disk's write-protect tab. 
 	// Sampled at insert; toggling it only affects the next mount
-	"D3O9,Floppy Write Protect,Off,On;",
+	"O9,Floppy Write Protect,Off,On;",
 	"-;",
 	// D0: greyed out on a model with no SCSI bus (status_menumask bit 0)
 	"D0SC0,HDAIMGVHD,SCSI disk (ID 6);",
@@ -789,7 +789,7 @@ wire osd_pending = (status[3:1]   != status_model) |
                    (menu_seFDHD && status[29:28] != status_fdhd_drive2) |
                    pram_mount_deferred;
 
-assign status_menumask = {11'd0, ~menu_seFDHD, menu_seFDHD, osd_pending, menu_ramSoldered, ~menu_scsiPresent};
+assign status_menumask = {11'd0, ~menu_seFDHD, 1'b0, osd_pending, menu_ramSoldered, ~menu_scsiPresent};
 			  
 //
 // Serial Ports
