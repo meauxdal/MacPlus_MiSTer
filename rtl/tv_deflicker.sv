@@ -4,12 +4,16 @@
 // Edges convolve into black guardbands (0 fed to the missing tap), per
 // Apple US 5,005,011; histories never cross frames.
 // mode is synchronous to clk and latched on the input frame marker.
+// Adaptive mode (3) keeps the 1-2-1 baseline but sharpens to 1-4-1 where a
+// repeating vertical pattern is detected (title-bar stripes, 1px strokes):
+// the US 5,005,011 adaptive-sharpen half. Detection is a luma extremum in
+// the 3-tap window and drives one kernel choice for all three channels.
 module tv_deflicker (
     input wire clk, reset, ce, de, line_start, frame_start,
     input wire [9:0] width,
     input wire [8:0] height,
     input wire [23:0] rgb,
-    input wire [1:0] mode, // 0 Off, 1 Mild (1:6:1), 2/3 Strong (1:2:1)
+    input wire [1:0] mode, // 0 Off, 1 Mild (1:6:1), 2 Strong (1:2:1), 3 Adaptive
     output reg out_de=0, out_line=0, out_frame=0,
     output reg [23:0] out_rgb=0,
     output reg [9:0] out_width=0,
@@ -57,14 +61,35 @@ wire [23:0] above=first_q ? 24'd0 : row_q[23:0];
 wire [23:0] below=flush_q ? 24'd0 : below_q;
 function automatic [7:0] blend(input [7:0] a,c,b, input [1:0] strength);
     begin
-        if (strength==0) blend=c;
-        else if (strength==1) begin
+        if (strength==0) blend=c;                          // Off: pass center
+        else if (strength==1) begin                        // Mild: 1-6-1/8, rounded
             blend=8'(({3'd0,a}+({3'd0,c}<<2)+({3'd0,c}<<1)+{3'd0,b}+11'd4)>>3);
-        end else begin
+        end else if (strength==2) begin                    // Strong: 1-2-1/4, truncate
             blend=8'(({3'd0,a}+({3'd0,c}<<1)+{3'd0,b})>>2);
+        end else begin                                     // Sharp: 1-4-1/6, truncate
+            // (sum*683)>>12 == floor(sum/6) exactly for sum in 0..1530
+            // (683/4096 overshoots 1/6 by <0.13, never crossing an integer).
+            blend=8'((({3'd0,a}+({3'd0,c}<<2)+{3'd0,b})*11'd683)>>12);
         end
     end
 endfunction
+// Luma proxy (r+2g+b)/4 for the pattern detector; one choice per pixel.
+function automatic [7:0] luma(input [7:0] r,g,bl);
+    luma=8'(({3'd0,r}+({3'd0,g}<<1)+{3'd0,bl})>>2);
+endfunction
+function automatic [7:0] absdiff(input [7:0] p,q);
+    absdiff=p>=q ? p-q : q-p;
+endfunction
+// Pattern detector: center a luma extremum with like neighbours -> sharpen.
+localparam [7:0] EDGE_TH=8'd64; // min |center-neighbour| to count as an edge
+localparam [7:0] FLAT_TH=8'd48; // max |above-below| for the neighbours to match
+wire [7:0] luma_a=luma(above[23:16],above[15:8],above[7:0]);
+wire [7:0] luma_c=luma(center[23:16],center[15:8],center[7:0]);
+wire [7:0] luma_b=luma(below[23:16],below[15:8],below[7:0]);
+wire stripe=absdiff(luma_c,luma_a)>=EDGE_TH && absdiff(luma_c,luma_b)>=EDGE_TH &&
+            absdiff(luma_a,luma_b)<=FLAT_TH;
+// Adaptive mode (3) picks 1-4-1 at stripes, 1-2-1 elsewhere; others pass through.
+wire [1:0] kern=(frame_mode!=2'd3) ? frame_mode : (stripe ? 2'd3 : 2'd2);
 assign out_reset=reset || abort_frame;
 always @(posedge clk) begin
     write_q<=0;
@@ -74,9 +99,9 @@ always @(posedge clk) begin
     end else if (ce) begin
         abort_frame<=0;
         out_de<=pending; out_line<=pending && line_q; out_frame<=pending && frame_q;
-        out_rgb<={blend(above[23:16],center[23:16],below[23:16],frame_mode),
-                  blend(above[15:8],center[15:8],below[15:8],frame_mode),
-                  blend(above[7:0],center[7:0],below[7:0],frame_mode)};
+        out_rgb<={blend(above[23:16],center[23:16],below[23:16],kern),
+                  blend(above[15:8],center[15:8],below[15:8],kern),
+                  blend(above[7:0],center[7:0],below[7:0],kern)};
         pending<=0;
         if (start) begin
             // Abort an unfinished old image before accepting a new one.
