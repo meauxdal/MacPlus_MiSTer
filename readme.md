@@ -15,7 +15,7 @@ After a few seconds, the floppy disk icon should appear. Open the on-screen disp
 
 ## Models
 
-The "Model" entry in the on-screen display selects Plus, SE, 512K, 128K or 512Ke. The selection takes effect on "Apply and reset".
+The "Model" entry in the on-screen display selects Plus, SE, SE FDHD, 128K, 512K or 512Ke. The selection takes effect on "Apply and reset".
 
 | Model | ROM file | ROM | RAM | Floppy drive | SCSI |
 | --- | --- | --- | --- | --- | --- |
@@ -32,13 +32,13 @@ The "Memory" option applies to the Plus and SE only; the SCSI, CD-ROM and CD Vol
 
 Floppy 1 in the OSD is the internal drive. Floppy 2 is the external drive by default.
 
-For SE FDHD, supply a 256 KiB SE FDHD ROM as `boot3.rom` in the MacPlus folder and use System 6.0.3 or newer. Floppy 1 is the lower internal SuperDrive. Set **SE FDHD Floppy 2** and choose **Apply and reset** to use the desired configuration. The core uses the SE/30 SWIM and cell-buffered drive implementation for GCR and MFM reads and writes, and supports Apple HD20. Quartus resource use, timing, and MiSTer media operation for this port await hardware validation.
+For SE FDHD, supply a 256 KiB SE FDHD ROM as `boot3.rom` in the MacPlus folder and use System 6.0.3 or newer. Floppy 1 is the lower internal SuperDrive. Set **Advanced > FDHD Floppy 2** and choose **Apply and reset** to use the desired configuration. The core uses the SE/30 SWIM and cell-buffered drive implementation for GCR and MFM reads and writes, and supports Apple HD20. Quartus resource use, timing, and MiSTer media operation for this port await hardware validation.
 
 | Setting | Floppy 2 |
 | --- | --- |
-| External FDHD (default) | External SuperDrive, with the upper bay empty |
-| Upper FDHD | Upper internal SuperDrive |
-| Upper 800K | Upper internal 800K GCR drive, as in the Apple upgrade configuration |
+| External (default) | External SuperDrive, with the upper bay empty |
+| Internal | Upper internal SuperDrive |
+| Internal (800K) | Upper internal 800K GCR drive, as in the Apple upgrade configuration |
 
 The upper-bay options leave the external connector available for an HD20. SE FDHD uses the SE/30 SWIM and cell-buffered drive implementation.
 
@@ -54,7 +54,7 @@ Official system disk images are available from an archived Apple support page [h
 
 The MacPlus core supports SCSI hard drive images up to 2GB (HFS) in size, with a .vhd or .img extension. The core currently implements only a subset of the SCSI commands. This is sufficient to read and write the disk, to boot from it, and to format it using the setup tools that come with System 6.0.8.
 
-Two SCSI hard disks are supported, at SCSI IDs 6 and 5. The images to be used are selected from the "SCSI disk (ID 6)" and "SCSI disk (ID 5)" entries in the on-screen display (.img or .vhd). Copy the boot.vhd to MacPlus folder and it will be automatically mounted at start. The format of the disk image is the same as the one used by the SCSI2SD project, documented [here](http://www.codesrc.com/mediawiki/index.php?title=HFSFromScratch).
+Two SCSI hard disks are supported, at SCSI IDs 6 and 5. The images to be used are selected from the "HDD (SCSI ID 6)" and "HDD (SCSI ID 5)" entries in the on-screen display (.img or .vhd). Copy the boot.vhd to MacPlus folder and it will be automatically mounted at start. The format of the disk image is the same as the one used by the SCSI2SD project, documented [here](http://www.codesrc.com/mediawiki/index.php?title=HFSFromScratch).
 
 It has been tested that System 6.0.8 can format the SCSI disk, as well as doing a full installation from floppy disk to the harddisk. However, keep in mind the core is an early work in progress and expect data loss when working with HDD images.
 
@@ -72,7 +72,7 @@ On SE FDHD, **External FDHD** places Floppy 2 behind a mounted HD20. With either
 
 ## CD-ROM support
 
-A SCSI CD-ROM drive at ID 3 is selected from the "CD-ROM (ID 3)" entry. ISO, TOAST, CUE/BIN and CHD images are accepted. The Mac cannot boot from CD; System 6 and 7 need Apple's CD-ROM driver installed on a hard disk before a disc will mount. Setting "CD-ROM drive" to Disabled removes the drive from the SCSI bus.
+A SCSI CD-ROM drive at ID 3 is selected from the "CD-ROM (SCSI ID 3)" entry. ISO, TOAST, CUE/BIN and CHD images are accepted. The Mac cannot boot from CD; System 6 and 7 need Apple's CD-ROM driver installed on a hard disk before a disc will mount. Setting "CD-ROM Drive" under Advanced to Disabled removes the drive from the SCSI bus.
 
 Audio tracks play through the core's audio output, mixed with the Mac's own sound, from CUE/BIN or CHD images. "CD Volume" sets the drive's own output level.
 
@@ -90,7 +90,7 @@ At 8 MHz with the 68000, the core runs at the speed of a real machine: the CPU c
 
 The core outputs the Mac's own 512x342 picture at the real 22.25 kHz / 60.15 Hz, and the MiSTer scaler sizes it for the display. Scale set to V-Integer gives a sharp 3x picture on a 1080p display. A VGA monitor that cannot sync to 22 kHz needs `vga_scaler=1` in the `[MacPlus]` section of MiSTer.ini.
 
-Open `MacPlus_TV525.qpf` for the experimental 480i build. It uses the same core as `MacPlus.qpf`, with a 525-line interlaced output backed by MiSTer DDRAM. The Video page offers Strong, Mild and Off deflicker settings. Quartus writes the TV525 build to `output_files_tv525`. Hardware qualification is pending.
+Open `MacPlus_TV525.qpf` for the experimental 480i build. It uses the same core as `MacPlus.qpf`, with a 525-line interlaced output backed by MiSTer DDRAM. The Video page's Deflicker option offers Strong, Adaptive, Off and Mild. Adaptive works like Strong but filters more lightly at sharp edges. Quartus writes the TV525 build to `output_files_tv525`. Hardware qualification is pending.
 
 ## Memory
 
@@ -106,7 +106,7 @@ The Alt key is mapped to the Mac's Command (⌘) key, and the Windows key is map
 
 ## PRAM
 
-The Mac keeps settings such as the sound volume, the mouse and keyboard settings and the alarm clock in parameter RAM (PRAM). The core models the Plus clock chip with its 256 bytes on every model; the 128K and 512K ROMs use only the first 20 bytes, as on the originals. To keep PRAM across core loads, mount an image with "PRAM image" under Advanced; a default one is included as `releases/MacPlus.nvr`. The core then:
+The Mac keeps settings such as the sound volume, the mouse and keyboard settings and the alarm clock in parameter RAM (PRAM). The core models the Plus clock chip with its 256 bytes on every model; the 128K and 512K ROMs use only the first 20 bytes, as on the originals. To keep PRAM across core loads, mount an image with "Load PRAM image" under Advanced; a default one is included as `releases/MacPlus.nvr`. The core then:
 
 - loads it when the core starts (if the Mac is already running by then, it restarts once to use it);
 - saves it a couple of seconds after the Mac last changes PRAM, and whenever the OSD opens;

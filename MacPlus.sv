@@ -76,29 +76,29 @@ video_freak video_freak
 `include "build_id.v" 
 localparam CONF_STR = {
 	"MACPLUS;UART115200;",
-	"S2,DSKIM*MO*DC*,Floppy 1;",
-	"S3,DSKIM*MO*DC*,Floppy 2;",
+	"S2,DSKIM*DC*MO*,Floppy 1;",
+	"S3,DSKIM*DC*MO*,Floppy 2;",
 	// acts like a disk's write-protect tab. 
 	// Sampled at insert; toggling it only affects the next mount
 	"O9,Floppy Write Protect,Off,On;",
 	"-;",
 	// D0: greyed out on a model with no SCSI bus (status_menumask bit 0)
-	"D0SC0,HDAIMGVHD,SCSI disk (ID 6);",
-	"D0SC1,HDAIMGVHD,SCSI disk (ID 5);",
+	"D0SC0,IMGVHDHDA,HDD (SCSI ID 6);",
+	"D0SC1,IMGVHDHDA,HDD (SCSI ID 5);",
 	// SCSI ID 3: data CDs and audio CDs alike. CUE/BIN/CHD/TOAST are
 	// flattened host-side by Main_MiSTer's support/mac to 2048-byte sectors;
 	// audio tracks are played by rtl/cd_audio.sv. The extension list must
 	// match MacLC.sv's.
-	"D0SC4,ISOTO*CUEBINCHD,CD-ROM (ID 3);",
+	"D0SC4,ISOTO*CUEBINCHD,CD-ROM (SCSI ID 3);",
 	// Apple HD20 on the external floppy port, a hard disk image like SCSI
-	"SC5,HDAIMGVHD,HD20;",
+	"SC5,IMGVHDHDA,HD20;",
 	"-;",
 	// Model, CPU, Memory and SE FDHD drive configuration are sampled at reset.
-	// Three bits for six models.
-	"O13,Model,Plus,SE,512K,128K,512Ke,SE FDHD;",
+	// Three bits for six models, in menu order; menu_model maps them to the
+	// mac_model codes.
+	"O13,Model,Plus,SE,SE FDHD,128K,512K,512Ke;",
 	"ODE,CPU,68000,68010,68020;",
 	"D1O4,Memory,1MB,4MB;",
-	"D4OST,SE FDHD Floppy 2,External FDHD,Upper FDHD,Upper 800K;",
 	"O5,Speed,8MHz,16MHz;",
 	"-;",
 
@@ -107,28 +107,33 @@ localparam CONF_STR = {
 	"P1,Video;",
 	"P1-;",
 	`ifdef MAC_TV525
-	// bits 27:26 (Q,R); Apple's name for its interlace filter (US 5,005,011)
-	"P1OQR,Convolution,Strong,Mild,Off,Adaptive;",
+	// bits 27:26 (Q,R) 
+	// re: Adaptive: Apple's later 'convolution' (US patent 5,005,011) is the
+	// same idea
+	"P1OQR,Deflicker,Strong,Adaptive,Off,Mild;",
 	`endif
 	"P1O78,Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
 	"P1OBC,Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
 
 	"P2,Advanced;",
 	"P2-;",
+	// SE FDHD only: where Floppy 2 sits (external port or the upper bay)
+	"D4P2OST,FDHD Floppy 2,External,Internal,Internal (800K);",
+	"P2-;",
 	// the 256 PRAM bytes, kept across core loads (PRAM image block below);
-	"P2SC6,NVR,PRAM image;",
+	"P2SC6,NVR,Load PRAM image;",
 	// bit 20 has never been used: a momentary option on a bit an old saved
 	// config left set would fire at every core load
 	"P2RK,Clear PRAM and reset;",
 	"P2-;",
-	"D0P2OI,CD-ROM drive,Enabled,Disabled;",
+	"D0P2OI,CD-ROM Drive,Enabled,Disabled;",
 	// index 0 = Full: `status` defaults to zero. Independent of the Mac's own
 	// volume, as the drive's knob was
 	"D0P2OFG,CD Volume,Full,3/4,1/2,Off;",
 	"P2-;",
 	// host mouse counts per Mac count: the Plus counts 180/inch, so cpi/180
 	// is pixel-exact
-	"P2OMP,Mouse Speed,8,1,2,3,4,5,6,7,9,10,11,12,13,14,15,16;",
+	"P2OMP,Mouse Speed,8,9,10,11,12,13,14,15,16,1,2,3,4,5,6,7;",
 	"P2-;",
 	// bit 17, not the freed bit 6: a saved "Floppy Write On" left bit 6 set
 	"P2OH,Swap Alt/Win keys,No,Yes;",
@@ -137,8 +142,11 @@ localparam CONF_STR = {
 	"h2-,Changes pending;",
 	"R0,Apply and reset;",
 
-	// Menu pages only regroup the items; every status bit is unchanged, so
-	// saved settings carry over without a config version bump.
+	// Reordering an option's values (Model, Mouse Speed, Deflicker) moves a
+	// saved non-default choice to another value; defaults stay put. Bumping
+	// the version below would instead reset every option to its default on
+	// first start. Usually the shift is the lesser cost, so don't bump unless
+	// a change would leave saved settings truly broken.
 	"v,1;", // [optional] config version 0-99.
 	        // If CONF_STR options are changed in incompatible way, then change version number too,
 			// so all options will get default values on first start.
@@ -152,21 +160,21 @@ reg [4:0] mouse_div;
 always @(*) begin
 	case (status[25:22])
 		4'd0:  mouse_div = 5'd8;   // default: pixel-exact for a ~1440 cpi mouse
-		4'd1:  mouse_div = 5'd1;
-		4'd2:  mouse_div = 5'd2;
-		4'd3:  mouse_div = 5'd3;
-		4'd4:  mouse_div = 5'd4;
-		4'd5:  mouse_div = 5'd5;
-		4'd6:  mouse_div = 5'd6;
-		4'd7:  mouse_div = 5'd7;
-		4'd8:  mouse_div = 5'd9;
-		4'd9:  mouse_div = 5'd10;
-		4'd10: mouse_div = 5'd11;
-		4'd11: mouse_div = 5'd12;
-		4'd12: mouse_div = 5'd13;
-		4'd13: mouse_div = 5'd14;
-		4'd14: mouse_div = 5'd15;
-		4'd15: mouse_div = 5'd16;
+		4'd1:  mouse_div = 5'd9;
+		4'd2:  mouse_div = 5'd10;
+		4'd3:  mouse_div = 5'd11;
+		4'd4:  mouse_div = 5'd12;
+		4'd5:  mouse_div = 5'd13;
+		4'd6:  mouse_div = 5'd14;
+		4'd7:  mouse_div = 5'd15;
+		4'd8:  mouse_div = 5'd16;
+		4'd9:  mouse_div = 5'd1;
+		4'd10: mouse_div = 5'd2;
+		4'd11: mouse_div = 5'd3;
+		4'd12: mouse_div = 5'd4;
+		4'd13: mouse_div = 5'd5;
+		4'd14: mouse_div = 5'd6;
+		4'd15: mouse_div = 5'd7;
 	endcase
 end
 
@@ -205,7 +213,7 @@ always @(posedge clk_sys) begin
 			rst_cnt    <= rst_cnt - 1'd1;
 			status_mem <= status[4];
 			status_cpu <= status[14:13];
-			status_model <= status[3:1];
+			status_model <= menu_model;
 			status_fdhd_drive2 <= status[29:28];
 		end
 		else begin
@@ -227,6 +235,19 @@ localparam VDNUM = 7;
 
 // the status register is controlled by the on screen display (OSD)
 wire [31:0] status;
+
+// Menu order -> mac_model code (0 Plus, 1 SE, 2 512K, 3 128K, 4 512Ke,
+// 5 SE FDHD).
+reg [2:0] menu_model;
+always @(*) begin
+	case (status[3:1])
+		3'd2:    menu_model = 3'd5; // SE FDHD
+		3'd4:    menu_model = 3'd2; // 512K
+		3'd5:    menu_model = 3'd4; // 512Ke
+		default: menu_model = status[3:1];
+	endcase
+end
+
 wire  [1:0] buttons;
 wire [31:0] sd_lba[VDNUM];
 wire  [VDNUM-1:0] sd_rd;
@@ -341,9 +362,9 @@ wire tv_pll_locked;
 wire [23:0] tv_rgb;
 wire tv_hs, tv_vs, tv_de, tv_field;
 wire [1:0] tv_filter_mode = status[27:26] == 2'd0 ? 2'd2 : // Strong   -> 1-2-1
-                            status[27:26] == 2'd1 ? 2'd1 : // Mild     -> 1-6-1
+                            status[27:26] == 2'd1 ? 2'd3 : // Adaptive -> 1-2-1, 1-4-1 at edges
                             status[27:26] == 2'd2 ? 2'd0 : // Off
-                                                    2'd3;  // Adaptive -> 1-2-1, 1-4-1 at edges
+                                                    2'd1;  // Mild     -> 1-6-1
 (* altera_attribute="-name SYNCHRONIZER_IDENTIFICATION FORCED_IF_ASYNCHRONOUS", preserve, dont_merge *) reg [1:0] tv_filter_meta=2, tv_filter_sync=2;
 always @(posedge clk_sys) begin
 	tv_filter_meta <= tv_filter_mode;
@@ -500,7 +521,7 @@ wire menu_seFDHD;
 
 mac_model mac_model_menu
 (
-	.model         ( status[3:1]       ),
+	.model         ( menu_model        ),
 	.mem_big       ( 1'b0              ),
 	.configROMSize (                   ),
 	.scsiPresent   ( menu_scsiPresent  ),
@@ -785,7 +806,7 @@ end
 // Bit 2 shows "Changes pending" until
 // the reset latches them, or loads a PRAM image mounted from the OSD.
 // Speed, CD and the other options apply live.
-wire osd_pending = (status[3:1]   != status_model) |
+wire osd_pending = (menu_model    != status_model) |
                    (status[14:13] != status_cpu)   |
                    (status[4]     != status_mem)   |
                    (menu_seFDHD && status[29:28] != status_fdhd_drive2) |
