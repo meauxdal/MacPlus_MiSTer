@@ -11,7 +11,8 @@
 // Floppy image staging.
 `define SDRAM_DISK_BASE    25'h0200000
 
-// Boot ROMs: four 512KB slots, boot0..boot3, slot N at N * 512KB.
+// Four 512 KiB boot slots at words $600000..$6FFFFF, then the
+// 1 MiB custom ROM at words $700000..$77FFFF.
 `define SDRAM_ROM_BASE     25'h0600000
 
 // Byte offsets of each floppy image within the disk region; word = base+off/2.

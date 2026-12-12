@@ -100,6 +100,10 @@ localparam CONF_STR = {
 	"ODE,CPU,68000,68010,68020;",
 	"D1O4,Memory,1MB,4MB;",
 	"O5,Speed,8MHz,16MHz;",
+	// Replaces the selected model's ROM (an alternate or hacked one) and
+	// resets; it lasts until the model changes. Index 1: the bootN.rom files
+	// arrive with the low six index bits clear.
+	"F1,ROMBIN,Load ROM;",
 	"-;",
 
 	// Each page's items follow its header: with all pages expanded (` or
@@ -205,7 +209,8 @@ always @(posedge clk_sys) begin
 
 	if (clk8_en_p) begin
 		// various sources can reset the mac
-		if(~pll_locked || status[0] || buttons[1] || RESET || ~_cpuReset_o || pram_hold) begin
+		// a ROM download holds it too: Load ROM boots the new ROM on release
+		if(~pll_locked || status[0] || buttons[1] || RESET || ~_cpuReset_o || pram_hold || dio_download) begin
 			rst_cnt <= '1;
 			n_reset <= 0;
 		end
@@ -496,14 +501,18 @@ wire [1:0] configROMSize;
 wire       scsiPresent;   // 1 = this model has a SCSI bus; see rtl/mac_model.v
 wire [1:0] configRAMSize;
 wire       machineType;
-wire [1:0] romSlot;
+wire [2:0] romSlot;
 wire       drive800k;
 wire       seFDHD;
+wire [14:0] rom_files;    // per ROM slot: {loaded, size code}; see DOWNLOADING
+wire        custom_rom;   // a Load ROM is in slot 4 for the running model
 
 mac_model mac_model
 (
 	.model         ( status_model  ),
 	.mem_big       ( status_mem    ),
+	.romFiles      ( rom_files     ),
+	.customRom     ( custom_rom    ),
 	.configROMSize ( configROMSize ),
 	.scsiPresent   ( scsiPresent   ),
 	.configRAMSize ( configRAMSize ),
@@ -523,6 +532,8 @@ mac_model mac_model_menu
 (
 	.model         ( menu_model        ),
 	.mem_big       ( 1'b0              ),
+	.romFiles      ( 15'd0             ),
+	.customRom     ( 1'b0              ),
 	.configROMSize (                   ),
 	.scsiPresent   ( menu_scsiPresent  ),
 	.configRAMSize (                   ),
@@ -1501,9 +1512,66 @@ wire dio_download;
 wire [23:0] dio_addr = ioctl_addr[24:1];
 wire  [7:0] dio_index;
 
-// word address within the ROM region: slot number, then word offset
-wire [20:0] dio_rom_addr  = {1'b0, dio_index[7:6], dio_addr[17:0]};
-wire [20:0] rom_read_addr = {1'b0, romSlot,        memoryAddr[18:1]};
+// ROM slots: bootN.rom arrives with index N << 6 into slots 0-3; the OSD
+// Load ROM (F1) goes to slot 4, whichever file extension it has (bits 7:6)
+wire        dio_load_rom = dio_index[5:0] == 6'd1;
+wire  [2:0] dio_slot     = dio_load_rom ? 3'd4 : {1'b0, dio_index[7:6]};
+
+// Stock slots have a 512 KiB stride. The custom slot starts after all
+// four and uses the next 1 MiB, including byte address bit 19.
+wire [20:0] dio_rom_addr  = dio_load_rom ? {2'b10, dio_addr[18:0]}
+                                       : {dio_slot, dio_addr[17:0]};
+wire [20:0] rom_read_addr = romSlot[2] ? {2'b10, memoryAddr[19:1]}
+                                     : {romSlot, memoryAddr[18:1]};
+
+// The ROM size comes from the file, as it comes from the chips on a real
+// board: rtl/mac_model.v checks it against what the model's board can hold.
+// rom_files holds {loaded, size code} per slot; a file of no ROM size leaves
+// its slot not loaded. A Load ROM belongs to the model it was loaded under
+// (the menu's: its reset applies pending options) and is dropped once the
+// machine runs as another model.
+reg [14:0] rom_files_r = 15'd0;
+assign rom_files = rom_files_r;
+reg        custom_rom_r = 1'b0;
+reg  [2:0] custom_model;
+assign custom_rom = custom_rom_r;
+
+always @(posedge clk_sys) begin
+	reg        old_download = 0;
+	reg  [2:0] slot;
+	reg [23:0] last_word;   // word address of the latest write
+	reg  [2:0] info;
+
+	old_download <= dio_download;
+
+	if (dio_download & ~old_download) begin
+		slot <= dio_slot;
+		last_word <= 24'd0;
+		rom_files_r[dio_slot*3 +: 3] <= 3'd0;
+		if (dio_load_rom) custom_rom_r <= 1'b0;
+	end
+
+	if (ioctl_write) last_word <= dio_addr;
+
+	if (~dio_download & old_download) begin
+		case (last_word)
+			24'h007FFF: info = 3'b100;   // 64K
+			24'h00FFFF: info = 3'b101;   // 128K
+			24'h01FFFF: info = 3'b110;   // 256K
+			24'h07FFFF: info = (slot == 3'd4) ? 3'b111 : 3'b000; // 1 MiB ROM-inator
+			default:    info = 3'b000;
+		endcase
+		rom_files_r[slot*3 +: 3] <= info;
+		if (slot == 3'd4) begin
+			custom_rom_r <= info[2];
+			custom_model <= menu_model;
+		end
+	end
+
+	// n_reset: the model is latched during the reset a Load ROM causes
+	if (n_reset && custom_rom_r && status_model != custom_model)
+		custom_rom_r <= 1'b0;
+end
 
 // good floppy image sizes are 819200 bytes and 409600 bytes; a MOOF image
 // of either kind counts by its INFO disk type (the loader's media_ds)
@@ -1559,7 +1627,7 @@ always @(posedge clk_sys) begin
 	else if (diskEject[1]) floppy_ejected[1] <= 1;
 end
 
-// ROM slots are 512KB apart in the ROM region (rtl/sdram_map.vh)
+// ROM addresses are word offsets from SDRAM_ROM_BASE (rtl/sdram_map.vh)
 reg [20:0] dio_a;
 reg [15:0] dio_data;
 reg        dio_write;
@@ -1624,7 +1692,7 @@ sdram sdram
 	.sd_cas         ( SDRAM_nCAS               ),
 
 	// cpu/chipset interface
-	// Region layout is rtl/sdram_map.vh; boot ROMs live at word $400000.
+	// Region layout is rtl/sdram_map.vh; boot ROMs start at word $600000.
 	.din            ( sdram_din                ),
 	.addr           ( sdram_addr               ),
 	.ds             ( sdram_ds                 ),

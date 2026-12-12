@@ -28,6 +28,18 @@ The "Model" entry in the on-screen display selects Plus, SE, SE FDHD, 128K, 512K
 
 The "Memory" option applies to the Plus and SE only; the SCSI, CD-ROM and CD Volume entries are greyed out on models without a SCSI bus. The 128K and 512K have a single-sided drive and a ROM that predates HFS, so their disks must be 400K MFS images.
 
+### Alternate and hacked ROMs
+
+"Load ROM" reads a .rom or .bin file and resets the Mac. The ROM stays in place until the model is changed or the core is reloaded. The reset applies pending options too, so the ROM belongs to the model the menu shows.
+
+The Plus, 512Ke, 512K and 128K take 64K or 128K ROMs. The SE and SE FDHD take 256K ROMs. These sizes also apply to the bootN.rom files, so a 128K Plus ROM saved as `boot2.rom` turns the 128K and 512K models into enhanced machines. Loading an unsupported size through the menu returns to the model's boot ROM.
+
+On the Plus, 512Ke, 512K and 128K, **Load ROM** also accepts a complete 1 MiB (1,048,576 byte) [Macintosh ROM-inator](https://www.bigmessowires.com/rom-adapter/rom-inator-instructions.pdf) image. The core maps it read-only at `$400000–$4FFFFF`. For the original ROM-inator firmware, hold **R** at the startup prompt to boot from the ROM disk. The guest still needs enough RAM for the system on the disk.
+
+Use a single combined file. For split EPROM dumps, interleave one byte from the high chip followed by one from the low chip, repeating through both files. The first 132 KiB contain the code and Happy Mac, the startup sound begins at file offset `0x21000`, and the ROM disk begins at `0x28000`. Individual code, sound and disk files cannot be loaded separately through **Load ROM**. Flash programming from inside the Mac is unsupported.
+
+A ROM swap changes only the ROM. Loading the Plus ROM on the 128K model gives a Mac 128Ke: HFS and HD20 startup, but still 128K of RAM, a 400K single-sided drive and no SCSI. Loading it on the 512K model gives a 512K with a ROM-only upgrade, unlike the 512Ke model, which also has the 800K drive from Apple's upgrade kit.
+
 ## Floppy disk support
 
 Floppy 1 in the OSD is the internal drive. Floppy 2 is the external drive by default.
@@ -66,7 +78,7 @@ A tool to create harddisk images (with working SCSI driver and partition table) 
 
 An Apple HD20, the hard disk that connects to the external floppy port, is selected from the "HD20" entry and takes the same .img or .vhd images as the SCSI disks. A floppy drive can be daisy-chained behind it, so the internal floppy, the HD20 and the external floppy are all usable at once. Capacity is not limited to the original's 20MB.
 
-A Plus or 512Ke boots from the HD20 directly. The SE and SE FDHD ROMs also include HD20 startup support. A 512K needs Apple's "Hard Disk 20" startup floppy, and a 128K cannot use the drive. With an HD20 mounted, a System without the HD20 driver cannot reach the external floppy, as on real hardware.
+A Plus or 512Ke boots from the HD20 directly. The SE and SE FDHD ROMs also include HD20 startup support. A 512K needs Apple's "Hard Disk 20" startup floppy, and a 128K cannot use the drive. With the Plus ROM loaded (see [Alternate and hacked ROMs](#alternate-and-hacked-roms)), the 128K and 512K boot from the HD20 directly. With an HD20 mounted, a System without the HD20 driver cannot reach the external floppy, as on real hardware.
 
 On SE FDHD, **External FDHD** places Floppy 2 behind a mounted HD20. With either upper-bay setting, Floppy 2 stays internal and the HD20 has the external port to itself.
 
