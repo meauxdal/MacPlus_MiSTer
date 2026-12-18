@@ -53,6 +53,7 @@ module iwm
 	output [1:0] diskEject,
 	input [1:0] img800k,    // mounted file is 819,200 bytes: see floppy.v's port comment
 	input [1:0] diskTags,
+	input twiggy,
 	input drive800k,        // drive mechanism: see floppy.v's port comment
 	input [1:0] mediaSides, // what the medium said at mount: see floppy.v
 	input [45:0] diskMoofBytes,
@@ -117,7 +118,21 @@ module iwm
 	wire newByteReadyInt;
 	wire [7:0] readDataInt;
 	wire readTransitionInt;
-	wire senseInt = readDataInt[7]; // bit 7 doubles as the sense line here
+	wire sonyTransition, twigTransition, twigSense;
+	wire sonyEject, sonyMotor, sonyAct, twigEject, twigMotor, twigAct;
+	wire sonyWriteReq, sonyCommitDone;
+	wire [21:0] sonyAddr, twigAddr;
+	wire internalSelected = diskEnableInt && driveSel && !selectExternalDrive;
+
+	// Twiggy presents sense and read pulses on separate pins.
+	wire senseInt = twiggy ? twigSense : readDataInt[7];
+	assign readTransitionInt = twiggy ? twigTransition : sonyTransition;
+	assign diskEject[0] = twiggy ? twigEject : sonyEject;
+	assign diskMotor[0] = twiggy ? twigMotor : sonyMotor;
+	assign diskAct[0] = twiggy ? twigAct : sonyAct;
+	assign dskReadAddrInt = twiggy ? twigAddr : sonyAddr;
+	assign dskWriteReqInt = !twiggy && sonyWriteReq;
+	assign dskCommitDoneInt = !twiggy && sonyCommitDone;
 	wire newByteReadyExt;
 	wire [7:0] readDataExt;
 	wire readTransitionExt;
@@ -173,6 +188,15 @@ module iwm
 	wire writeCellInt = writeCellStrobe && !selectExternalDrive;
 	wire writeCellExt = writeCellStrobe &&  selectExternalDrive;
 
+	twiggy_drive twiggyInt (
+		.clk(clk), .cep(cep), .cen(cen), ._reset(_reset && twiggy),
+		.selected(internalSelected), .ph({lstrb,ca2,ca1,ca0}), .side(SEL),
+		.insertDisk(insertDisk[0] && twiggy), .button(1'b0), .disk_pwm(disk_pwm),
+		.sense(twigSense), .readTransition(twigTransition),
+		.diskEject(twigEject), .motor(twigMotor), .act(twigAct),
+		.dskReadAddr(twigAddr), .dskReadAck(dskReadAckInt), .dskReadData(dskReadData)
+	);
+
 	floppy floppyInt
 	(
 		.clk(clk),
@@ -187,13 +211,13 @@ module iwm
 		.lstrb(lstrb),
 		// a real IWM enables one drive at a time; keeps the chain walk's LSTRB
 		// (EJECT in state 7) from the internal drive
-		._enable(~(diskEnableInt & driveSel & ~selectExternalDrive)),
+		._enable(~(internalSelected && !twiggy)),
 		.writeData(writeLoadByte),
 		.readData(readDataInt),
-		.readTransition(readTransitionInt),
+		.readTransition(sonyTransition),
 		.advanceDriveHead(advanceDriveHead),
 		.newByteReady(newByteReadyInt),
-		.insertDisk(insertDisk[0]),
+		.insertDisk(insertDisk[0] && !twiggy),
 		.img800k(img800k[0]),
 		.diskTags(diskTags[0]),
 		.drive800k(drive800k),
@@ -201,27 +225,27 @@ module iwm
 		.moof(moof[0]),
 		.moofBytes(diskMoofBytes[22:0]),
 		.disk_pwm(disk_pwm),
-		.diskEject(diskEject[0]),
+		.diskEject(sonyEject),
 
-		.motor(diskMotor[0]),
-		.act(diskAct[0]),
+		.motor(sonyMotor),
+		.act(sonyAct),
 
-		.dskReadAddr(dskReadAddrInt),
+		.dskReadAddr(sonyAddr),
 		.dskReadAck(dskReadAckInt),
 		.dskReadData(dskReadData),
 
 		.writeReq(writeReqInt),
-		.writeProtect(writeProtect[0]),
+		.writeProtect(writeProtect[0] || twiggy),
 		.writeMode(q7),
 		.writeCell(writeCellInt),
 		.writeBit(writeCellBit),
 		.dskWriteAddr(dskWriteAddrInt),
 		.dskWriteData(dskWriteDataInt),
 		.dskWriteDs(dskWriteDsInt),
-		.dskWriteReq(dskWriteReqInt),
+		.dskWriteReq(sonyWriteReq),
 		.dskWriteAck(dskWriteAckInt),
 
-		.dskCommitDone(dskCommitDoneInt),
+		.dskCommitDone(sonyCommitDone),
 		.dskCommitAddr(dskCommitAddrInt)
 	);
 

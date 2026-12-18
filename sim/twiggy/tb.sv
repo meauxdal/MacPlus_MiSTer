@@ -1,4 +1,4 @@
-// No-disk boot probe. Model RAM, raster and idle SCC/RTC/keyboard.
+// Prototype ROM boot probe. Model RAM, raster and idle SCC/RTC/keyboard.
 module tb;
     bit clk;
     always #1 clk = !clk;
@@ -37,23 +37,28 @@ module tb;
         .data_in(dout[15:8]), .data_out(vd), .port_a_o(pa), .port_a_t(oe),
         .port_a_i({1'b1,pins[6:0]}), .port_b_i({1'b1,n%1408<1024,6'h3f}),
         .ca1_i(vb), .ca2_i(1'b1), .cb1_i(1'b1), .cb2_i(1'b1), .irq(irq));
-    iwm d(.clk(clk), .cep(p), .cen(m), .cen16(n[0]), .turbo(1'b0), ._reset(!reset),
+    wire [21:0] disk_addr;
+    wire [8:0] pwm;
+    wire [15:0] sound_index = (pins[3] ? 16'hfe80 : 16'hd080) + n / 1408 % 370;
+    disk_pwm_duty duty(.clk(clk), .sample_en(n[5:0] == 6'd35),
+        .sample(mem[sound_index][5:0]), .duty_index(pwm));
+    bit mounted;
+    reg [7:0] image[0:891847];
+    initial begin
+        mounted = $test$plusargs("disk");
+        if (mounted) $readmemh("disk.hex", image);
+    end
+    iwm d(.twiggy(1'b1), .disk_pwm(pwm), .dskReadAddrInt(disk_addr),
+        .dskReadData(image[disk_addr]), .dskReadAckInt(n[5:2] == 2),.clk(clk), .cep(p), .cen(m), .cen16(n[0]), .turbo(1'b0), ._reset(!reset),
         .selectIWM(iw), ._cpuRW(rw), ._cpuLDS(lds), .dataIn(dout), .cpuAddrRegHi(regno),
-        .SEL(pins[5]), .driveSel(1'b1), .dataOut(idata), .insertDisk(0), .img800k(0),
+        .SEL(pins[5]), .driveSel(1'b1), .dataOut(idata), .insertDisk({1'b0,mounted}), .img800k(0),
         .drive800k(0), .mediaSides(0), .moof(0), .diskTags(0), .dcdPresent(0));
 
-    // Isolate drive sense from the Sony read stream in the testbench only.
-`ifdef LISA_TWIGGY
-    wire twig_sense;
-    twiggy_mechanism mechanism(.clk(clk), .reset(reset),
-        .selected(d.diskEnableInt && !d.selectExternalDrive),
-        .side(pins[5]), .inserted(1'b0), .protected_disk(1'b1), .button(1'b0),
-        .ph({d.lstrb,d.ca2,d.ca1,d.ca0}), .sense(twig_sense));
-    always_comb force d.senseInt = twig_sense;
-`endif
     bit prev = 1, old_overlay = 1;
     integer count = 0, events = 0;
     reg [23:0] pc;
+    bit boot_seen;
+    reg [15:0] boot_word;
     always @(posedge clk) begin
         prev <= asn;
         old_overlay <= overlay;
@@ -68,6 +73,7 @@ module tb;
             events <= events + 1;
         end
         if (iw && prev) begin
+            if (count < 45 || count % 10000 == 0 || (regno == 9 && count < 200000))
             $display("%d IWM pc=%h reg=%h rw=%b data=%h mode=%h sel=%b ph=%b",n,pc,regno,rw,
                 rw ? idata[7:0] : dout[7:0],d.iwmMode,pins[5],{d.lstrb,d.ca2,d.ca1,d.ca0});
             count <= count + 1;
@@ -76,19 +82,38 @@ module tb;
             if (count == 7) begin
                 if (d.iwmMode != 5'h1f) $fatal(1,"Mode was not set");
                 $display("PASS prototype ROM initialized IWM");
-                if (!$test$plusargs("probe")) $finish;
+                if (!mounted && !$test$plusargs("probe")) $finish;
             end
             if (count == 14 && (overlay || regno != 14 || !rw || !pins[5] ||
-                                !d.ca0 || d.ca2 || !d.diskEnableInt || idata[7]))
-                $fatal(1,"Expected empty internal Twiggy sense read");
-            if (count == 15) begin
+                                !d.ca0 || d.ca2 || !d.diskEnableInt || idata[7] != mounted))
+                $fatal(1,"Incorrect internal Twiggy sense read");
+            if (mounted && count == 16 && (regno != 14 || !idata[7] || !d.ca2))
+                $fatal(1,"Lost disk presence after phase 2 toggle");
+            if (!mounted && count == 15) begin
                 if (regno != 8 || !rw) $fatal(1,"ROM did not take empty-drive branch");
                 $display("PASS ROM sensed empty Twiggy and disabled motor");
                 $finish;
             end
         end
-        if (n%5000000 == 0) $display("%d pc=%h addr=%h",n,pc,addr);
+        // At $40059A the ROM compares "LK" through (A1)+, then calls
+        // the boot code one word past the signature via the stack.
+        if (mounted && ram && rw && prev && !overlay && din == 16'h4c4b &&
+            pc >= 24'h40059a && pc < 24'h4005aa) begin
+            $display("%d ROM checking boot signature at %h",n,addr);
+            boot_seen <= 1;
+            boot_word <= a[16:1];
+        end
+        if (n%2000000 == 0 || (n > 110000000 && n%500000 == 0))
+            $display("%d pc=%h addr=%h pwm=%d pos=%d irq=%b",n,pc,addr,pwm,d.twiggyInt.position,irq);
+        if (mounted && ram && rw && prev && !overlay && fc[1:0] == 2 &&
+            boot_seen && a[16:1] == boot_word + 16'd1) begin
+            for (integer j=0; j<256; j++)
+                if (mem[boot_word+j] != {image[435712+2*j],image[435713+2*j]})
+                    $fatal(1,"Boot block mismatch word %d",j);
+            $display("PASS CPU fetched block 851 in RAM at %h",addr);
+            $finish;
+        end
         if (n == 25000000 && count < 8) $fatal(1,"No IWM initialization");
-        if (n == 80000000) $fatal(1,"Drive trace limit");
+        if (n == (mounted ? 185000000 : 80000000)) $fatal(1,"Drive trace limit");
     end
 endmodule

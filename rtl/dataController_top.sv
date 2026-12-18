@@ -91,6 +91,7 @@ module dataController_top(
 	input [1:0] insertDisk,
 	input [1:0] img800k,    // mounted file is 819,200 bytes: see floppy.v's port comment
 	input [1:0] diskTags,
+	input twiggy,
 	input drive800k,        // drive mechanism: see floppy.v's port comment
 	input [1:0] mediaSides, // what the medium said at mount: see floppy.v
 	input [1:0] moof,       // the image is a MOOF bitstream: see floppy_moof.v
@@ -591,6 +592,7 @@ module dataController_top(
 		.img800k(img800k),
 		.diskTags(diskTags),
 		.drive800k(drive800k),
+		.twiggy(twiggy),
 		.mediaSides(mediaSides),
 		.moof(moof),
 		.diskMoofBytes(diskMoofBytes),

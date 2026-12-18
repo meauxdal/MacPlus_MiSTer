@@ -39,6 +39,12 @@ Model notes:
 - SCSI, CD-ROM and CD Volume entries are grayed out for models lacking a SCSI bus
 - The 128K and 512K have a single-sided drive and a ROM that predates HFS, so disks must be 400K MFS images
 
+### Experimental Twiggy Macintosh
+
+Select **128K**, **68000**, **8MHz** and set **Advanced → 128K Floppy 1** to **Twiggy (read only)**. Use **Load ROM** to load your own 64 KiB prototype ROM. This also applies the pending settings and resets the Mac. Then mount a tagged Macintosh Twiggy Disk Copy 4.2 image in **Floppy 1**. The tested ROM has MD5 `4f28b54a2c6d699b596a1e6072a57f58`. The core checks the ROM size and selected model, so make sure you choose the right ROM.
+
+Twiggy accepts 891,932-byte images and 892,928-byte padded dumps. It always write-protects the disk. Floppy 2 keeps its usual hardware. To return to the stock drive, select **Sony** and **Apply and reset**. Switching models clears a custom ROM. See the [simulation notes](sim/rom/twiggy.md) for verification and limitations.
+
 ## Alternate ROMs
 
 "Load ROM" under Advanced resets the selected model with the chosen ROM or BIN file. Changing models reverts the override. 128K, 512K, 512Ke, and Plus accept 64 KiB or 128 KiB images (and complete 1 MiB ROM-inator images). The SE and SE FDHD accept 256 KiB images only. An incompatible override leaves the stock slot selected.

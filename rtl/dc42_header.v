@@ -7,12 +7,13 @@ module dc42_header (
     input      [15:0] word_data,   // HPS order: even byte in the low lane
     input      [63:0] file_size,
     output            valid,
+    output            valid_twiggy,
     output            has_tags,
     output      [7:0] disk_format,
     output     [31:0] data_bytes
 );
 
-reg name_ok, magic_ok;
+reg name_ok, magic_ok, twiggy_format;
 reg [31:0] data_size, tag_size;
 reg [7:0] format_byte;
 wire [15:0] be_word = {word_data[7:0], word_data[15:8]};
@@ -21,6 +22,7 @@ always @(posedge clk) begin
     if (clear) begin
         name_ok <= 0;
         magic_ok <= 0;
+        twiggy_format <= 0;
         data_size <= 0;
         tag_size <= 0;
         format_byte <= 0;
@@ -32,7 +34,10 @@ always @(posedge clk) begin
             8'd33: data_size[15:0] <= be_word;
             8'd34: tag_size[31:16] <= be_word;
             8'd35: tag_size[15:0] <= be_word;
-            8'd40: format_byte <= word_data[7:0];
+            8'd40: begin
+                format_byte <= word_data[7:0];
+                twiggy_format <= be_word == 16'h5401;
+            end
             8'd41: magic_ok <= word_data == 16'h0001;
             default: ;
         endcase
@@ -47,6 +52,11 @@ wire tags_match = (format_byte == 8'd0 && tag_size == 32'd9600) ||
 assign valid = name_ok && magic_ok && format_byte <= 8'd3 &&
                data_size == expected_data && (tag_size == 0 || tags_match) &&
                file_size == 64'd84 + {32'd0, data_size} + {32'd0, tag_size};
+// Tagged Macintosh Twiggy dumps may have 996 padding bytes after the tags.
+// Report separately so a standard Sony drive never accepts this geometry.
+assign valid_twiggy = name_ok && magic_ok && twiggy_format &&
+                      data_size == 32'd871424 && tag_size == 32'd20424 &&
+                      (file_size == 64'd891932 || file_size == 64'd892928);
 assign has_tags = valid && tags_match;
 assign disk_format = format_byte;
 assign data_bytes = data_size;

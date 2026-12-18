@@ -76,6 +76,7 @@ module tb_rom;
         dut.ac0.busPhase = 0;
         dut.ac0.extra_slot_count = 0;
         repeat (5) @(negedge clk);
+        force dut.status_twiggy = 1;
         load(0, 'h20000, 'h600000, 0, 1);
         read_rom('h400000, 'h600000);
         address = 'h420000; #1;
@@ -91,7 +92,29 @@ module tb_rom;
         // April 1983 Macintosh Hardware Memory Map, sections 5, 7 and 8.
         // Exercise the prototype candidate with the regular 128K straps.
         model = 3;
+        #1;
+        if (dut.twiggy !== 0 || dut.status_menumask[5] !== 0)
+            $fatal(1, "Stock 128K must keep Sony but allow drive selection");
         load(1, 'h10000, 'h700000, 4, 0);
+        if (dut.twiggy !== 1) $fatal(1, "128K Twiggy selection");
+        force dut.status_twiggy = 0;
+        #1;
+        if (dut.twiggy !== 0) $fatal(1, "Custom ROM without Twiggy selection");
+        force dut.status_twiggy = 1;
+        // Mount metadata is retained but hidden from the wrong mechanism.
+        force dut.img_mounted = 0;
+        force dut.ldr_int_done = 1;
+        force dut.ldr_int_size = 871424;
+        force dut.ldr_int_dc42 = 1;
+        force dut.ldr_int_tags = 1;
+        force dut.ldr_int_is_moof = 0;
+        @(negedge clk);
+        force dut.ldr_int_done = 0;
+        if (dut.dsk_int_ins !== 1) $fatal(1, "Twiggy insertion");
+        force dut.status_twiggy = 0;
+        #1;
+        if (dut.dsk_int_ins !== 0) $fatal(1, "Twiggy mounted as Sony");
+        force dut.status_twiggy = 1;
         if ({dut.configRAMSize, dut.machineType, dut.scsiPresent} !== 4'b0000)
             $fatal(1, "128K model straps");
         overlay = 1;
@@ -112,6 +135,8 @@ module tb_rom;
             model = i;
             load('h41, 'h100000, 'h700000, 4, 3);
             read_rom('h400000, 'h700000);
+            if (dut.twiggy !== 0 || dut.status_menumask[5] !== (i != 3))
+                $fatal(1, "Twiggy guard on model %d", i);
             read_rom('h421000, 'h710800);
             read_rom('h428000, 'h714000);
             read_rom('h47fffe, 'h73ffff);

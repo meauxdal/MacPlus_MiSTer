@@ -1,77 +1,79 @@
-# Twiggy Macintosh feasibility
+# Twiggy Macintosh read path
 
-Start with the 128K model, 68000 at 8 MHz and Load ROM. Keep the Sony
-path as the default. An experimental Advanced internal-drive choice can
-be latched on reset for the 128K model once we have a working read path.
-Require an explicit 64 KiB custom ROM for that choice. A stock ROM and
-a prototype ROM have the same length, so size cannot select the drive.
+Use the 128K model, 68000 at 8 MHz, Advanced → 128K Floppy 1 → Twiggy
+and Load ROM. Mount Floppy 1 **after** the ROM download. Sony remains
+the default. The internal mechanism switches on reset only for a manual
+64 KiB ROM and the 128K model. The selection is explicit because stock
+and prototype ROMs have the same length. The external port stays on
+the original Sony/HD20 path.
 
-## What works today
+## Reproducing the tests
 
-Run `sh sim/rom/run.sh` with Icarus. Both configurations exercise sparse
-custom downloads, reset vector mapping, the ends of the ROM and all 16
-IWM and VIA chip selects on the 128K model. These are forced bus accesses.
-They establish neither register semantics nor execution of prototype code.
-See Smith and Howard, [Macintosh Hardware Memory Map](https://bitsavers.org/pdf/apple/mac/prototypes/1983_Twiggy/Macintosh_Hardware_Memory_Map_19830413.pdf)
-(13 April 1983), sections 5, 7 and 8. The map predates the ROMs.
-
-## Reproducing the ROM probe
-
-From the repository root on Linux, use Python 3, GHDL with synthesis,
-Verilator 5 and a C++ toolchain. Point ROMDIR to the four 16 KiB dump
-files HIGH0B.BIN, LOW0B.BIN, HIGH1B.BIN and LOW1B.BIN. Keep the ROM,
-generated hex files and disk images private and outside version control.
+Run from the repository root on Linux with Icarus, Python 3, GHDL with
+synthesis, Verilator 5 and a C++ toolchain. Point ROMDIR to the four
+16 KiB dumps HIGH0B.BIN, LOW0B.BIN, HIGH1B.BIN and LOW1B.BIN. Set
+IMAGES to the directory of original DC42 dumps. Keep these assets and
+temporary simulation files outside version control.
 
 ```sh
-out=$(mktemp -d)
-sh sim/twiggy/run.sh "$out" "$ROMDIR"
-sh sim/twiggy/run.sh "$out" "$ROMDIR" +probe "$LISA/rtl/sony_drive.sv"
+sh sim/rom/run.sh
+sh sim/floppy/run.sh
 python3 sim/twiggy/inspect_disk.py "$IMAGES"/*.dc42
+sh sim/twiggy/sector.sh "$ROMDIR" "$IMAGES/MacWrite-2Bad.dc42"
+sh sim/twiggy/sector.sh "$ROMDIR" "$IMAGES/MacPaint 0.5-1bad.dc42"
+
+out=$(mktemp -d)
+iverilog -g2012 -s tb_twiggy_loader -o "$out/loader" \
+    sim/floppy/tb_twiggy_loader.sv rtl/floppy_loader.v rtl/dc42_header.v
+vvp "$out/loader" "+image=$IMAGES/MacWrite-2Bad.dc42"
+sh sim/twiggy/run.sh "$out" "$ROMDIR" +probe
+sh sim/twiggy/run.sh "$out" "$ROMDIR" +disk "$IMAGES/MacWrite-2Bad.dc42"
 ```
 
-The short test interleaves the chips, verifies the Twiggy.ROM digest and
-executes from reset ($40002A) until the IWM mode write and readback.
-The long test adds the Lisa mechanism from f904fd8. Only the internal
-sense wire is overridden in simulation. Both tests run fx68k, cpu_wait,
-addrDecoder, the synthesized VIA and the Mac IWM. RAM, raster and idle
-peripherals are modeled. The PC column is the last program fetch and
-can lead the instruction being executed. Neither test mounts media.
+The ROM suite checks custom downloads, menu gating, insertion and bus
+decoding in both video configurations. See Smith and Howard,
+[Macintosh Hardware Memory Map](https://bitsavers.org/pdf/apple/mac/prototypes/1983_Twiggy/Macintosh_Hardware_Memory_Map_19830413.pdf)
+(13 April 1983), sections 5, 7 and 8. The floppy suite includes header
+validation and a pin-level test of all 92 tracks. The optional loader
+test checks every input byte at the SDRAM write port.
 
-The ROM sets mode $1F following a 41-frame startup sound loop. After
-memory tests it releases the overlay and calls the probe at $4022AE.
-With PA5 and PH0 high, the driver reads status bit 7. On the stock Sony
-model it reads high and the ROM toggles PH2 for a second sample. The
-Lisa mechanism selects disk presence here, and the empty drive returned $3F.
-The ROM disabled the motor and skipped the PH2 toggle.
+The short sector test executes the original address and data routines
+at $401D3A and $401DF8 via a RAM caller. It starts on track 0 with
+PA5 low and tests the IWM, checksum, 12 tag bytes and 512 data bytes.
+The unmodified ROM is identified by [Mini vMac's inventory](https://www.gryphel.com/c/mac68k/)
+as Twiggy.ROM (MD5 4f28b54a2c6d699b596a1e6072a57f58).
 
-## Disk observations
+The reset simulation uses fx68k, cpu_wait, addrDecoder, a synthesized
+VIA, the Mac IWM, disk PWM and the internal Twiggy drive. RAM, raster,
+idle peripherals and disk memory are modeled. The PC column is the
+last program fetch. Without options the test stops after IWM mode
+$1F initialization. The +probe test checks the empty-drive branch at
+$4022AE. The +disk test starts with media inserted and checks whether
+the ROM transfers control to the boot block after reading it into RAM.
+With MacWrite-2Bad.dc42 the ROM checked LK at $010000 and fx68k
+fetched the instruction at $010002. All 512 bytes in RAM matched
+physical block 851. This test stops before loading an application.
 
-All five preserved pre-release images use format $5401, 871424 bytes of
-data, 20424 bytes of tags and 996 trailing bytes. Both checksums match
-even for the files marked bad. Checksums validate the container and
-cannot recover unreadable sectors. MacWrite and MacPaint have LK at
-block 851 and $D2D7 at 853. The patched MacWrite image changes data and
-tags at blocks 850 and 1039, MacPaint at 906. Neither changes block 851.
-NewFinder&System1.7 lacks these signatures. Use MacWrite for the first
-read test and preserve the side order until the driver confirms it.
+## Media and mechanics
 
-## Remaining bring-up gates
+The mechanism and 6-and-2 encoder follow Apple-Lisa_MiSTer f904fd8.
+The Mac driver reads presence with PA5 and PH0 high. It samples twice
+across a PH2 toggle. On the read path PA5 low selects header side 1.
+After calibration the carriage starts near the CAL switch on side 1
+track 0. The heads move in opposite track order. Eight steps move one
+track. The tach signal approximates a linear response to disk PWM.
+The serial stream uses fixed 16-clock cells in mode $1F.
 
-1. Trace a disk-present read using the same ROM. Verify PH2 behavior,
-   track calibration and side order against the first requested sector.
-2. Reuse the Lisa drive at Apple-Lisa_MiSTer f904fd8 as a reference.
-   In rtl/sony_drive.sv inspect twiggy_mechanism, timing track and
-   851-sector side offsets. Compare rtl/sony_gcr_encoder.sv address marks,
-   tags, checksums and cell timing with the Mac driver. Lisa's tagged
-   layout totals 84 + 1702 * (512 + 12) = 891932 bytes. Lisa also accepts
-   892928-byte padded dumps. Confirm actual lengths from the header. Mac
-   rtl/dc42_header.v currently accepts neither that data nor tag length.
-   Gate new media handling in rtl/floppy_loader.v by drive selection.
-   In rtl/iwm.v switch internal sense and read transitions independently
-   since senseInt currently derives from readDataInt[7]. Keep the Mac IWM,
-   external port and HD20 routing. Verify phase stepping, head select,
-   motor PWM and eject against the trace before importing Lisa behavior.
-3. Keep the image read-only. Compare a decoded boot sector and its tags
-   byte for byte, then test a side change and boot to the application.
-   Check stock Sony reads, MOOF and ROM switching with Twiggy disabled.
-   Defer writes and additional models until these checks pass.
+All five preserved images use format $5401, 871424 bytes of data,
+20424 bytes of tags and 996 trailing bytes. The loader also accepts
+unpadded dumps. It keeps the header in SDRAM and the top level adds
+84 to drive byte addresses. Both checksums match even for the files
+marked bad. Checksums cannot recover unreadable sectors. MacWrite and
+MacPaint have LK at physical block 851 and $D2D7 at 853. The patched
+MacWrite image changes data and tags at blocks 850 and 1039, MacPaint
+at 906. Neither changes block 851. Preserve the original side order.
+
+The disk is always write-protected. The mechanism models carriage
+eject, with the physical eject button tied inactive. Use the OSD to
+replace media. Hardware timing and running a complete application
+still require separate verification.

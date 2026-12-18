@@ -99,6 +99,7 @@ localparam CONF_STR = {
 	// SE FDHD only: where the External floppy slot sits (external port or
 	// the upper internal bay)
 	"D4P2OST,FDHD Floppy 2,External,Internal,Internal (800K);",
+	"D5P2OU,128K Floppy 1,Sony,Twiggy (read only);",
 	"P2-;",
 	// the 256 PRAM bytes, kept across core loads (PRAM image block below);
 	"P2SC6,NVR,PRAM image;",
@@ -168,6 +169,7 @@ reg       status_mem;
 reg [1:0] status_cpu;
 reg [2:0] status_model;
 reg [1:0] status_fdhd_drive2;
+reg       status_twiggy;
 wire      pram_hold;   // a PRAM image load holds the Mac in reset
 reg       n_reset = 0;
 always @(posedge clk_sys) begin
@@ -185,6 +187,7 @@ always @(posedge clk_sys) begin
 			status_cpu <= status[14:13];
 			status_model <= menu_model;
 			status_fdhd_drive2 <= status[29:28];
+			status_twiggy <= status[30];
 		end
 		else begin
 			n_reset <= 1;
@@ -381,6 +384,10 @@ wire [2:0] romSlot;
 wire [14:0] rom_files;
 wire custom_rom;
 wire       drive800k;
+// A saved preference must never replace the stock 128K's Sony drive.
+// Slot 4 is selected only after a successful manual ROM download.
+wire twiggy = status_twiggy && status_model == 3'd3 &&
+              romSlot == 3'd4 && configROMSize == 2'd0;
 wire       seFDHD;
 
 mac_model mac_model
@@ -638,9 +645,10 @@ wire osd_pending = (menu_model    != status_model) |
                    (status[14:13] != status_cpu)   |
                    (status[4]     != status_mem)   |
                    (menu_seFDHD && status[29:28] != status_fdhd_drive2) |
+                   (menu_model == 3'd3 && status[30] != status_twiggy) |
                    pram_mount_deferred;
 
-assign status_menumask = {11'd0, ~menu_seFDHD, 1'b0, osd_pending, menu_ramSoldered, ~menu_scsiPresent};
+assign status_menumask = {10'd0, menu_model != 3'd3, ~menu_seFDHD, 1'b0, osd_pending, menu_ramSoldered, ~menu_scsiPresent};
 			  
 //
 // Serial Ports
@@ -1068,6 +1076,7 @@ dataController_top #(.SCSI_DEVS(SCSI_DEVS), .SCSI_CD_DEV(SCSI_CD_DEV)) dc0
 	.diskTags({ldr_ext_tags, ldr_int_tags}),
 	// the drive mechanism, from mac_model
 	.drive800k(drive800k),
+	.twiggy(twiggy),
 	// medium sidedness from each floppy_loader
 	.mediaSides({ldr_ext_media_ds, ldr_int_media_ds}),
 	// MOOF bitstream images (floppy_moof.v)
@@ -1176,6 +1185,7 @@ floppy_loader ldr_int
 	.clk_sys(clk_sys),
 	.reset(!pll_locked), // power-up only - a Mac "Reset & Apply" must not abort an in-flight mount
 
+	.twiggy(twiggy),
 	.img_mounted(img_mounted[2]),
 	.img_size(img_size),
 	.img_readonly(img_readonly),
@@ -1210,6 +1220,7 @@ floppy_loader ldr_ext
 	.clk_sys(clk_sys),
 	.reset(!pll_locked),
 
+	.twiggy(1'b0),
 	.img_mounted(img_mounted[3]),
 	.img_size(img_size),
 	.img_readonly(img_readonly),
@@ -1387,7 +1398,9 @@ reg dsk_int_ss, dsk_ext_ss;  // 409,600-byte or 400K MOOF image inserted
 
 // MFM media is available through the SE FDHD's SWIM.
 reg dsk_int_mfm, dsk_ext_mfm;
-wire dsk_int_loaded = dsk_int_ds || dsk_int_ss || (seFDHD && dsk_int_mfm);
+reg dsk_int_twiggy = 0;
+wire dsk_int_loaded = twiggy ? dsk_int_twiggy :
+                      (dsk_int_ds || dsk_int_ss || (seFDHD && dsk_int_mfm));
 wire dsk_ext_loaded = dsk_ext_ds || dsk_ext_ss || (seFDHD && dsk_ext_mfm);
 reg [1:0] floppy_ejected;
 wire dsk_int_ins = dsk_int_loaded && !floppy_ejected[0];
@@ -1405,8 +1418,10 @@ always @(posedge clk_sys) begin
 		dsk_int_ds <= 1'b0;
 		dsk_int_ss <= 1'b0;
 		dsk_int_mfm <= 1'b0;
+		dsk_int_twiggy <= 1'b0;
 	end
 	else if (ldr_int_done) begin
+		dsk_int_twiggy <= ldr_int_dc42 && ldr_int_tags && ldr_int_size == 64'd871424;
 		dsk_int_ds <= ldr_int_is_moof ? (!ldr_int_moof_hd && ldr_int_media_ds) : (ldr_int_size == 64'd819200);
 		dsk_int_ss <= ldr_int_is_moof ? (!ldr_int_moof_hd && !ldr_int_media_ds) : (ldr_int_size == 64'd409600);
 		dsk_int_mfm <= ldr_int_is_moof ? ldr_int_moof_hd :

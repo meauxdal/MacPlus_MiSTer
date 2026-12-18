@@ -8,6 +8,7 @@ module floppy_loader
 	input         clk_sys,
 	input         reset,
 
+	input         twiggy,       // internal prototype drive only, sampled at mount
 	input         img_mounted,  // this slot's one-shot mount pulse
 	input  [63:0] img_size,     // valid at img_mounted
 	input         img_readonly, // valid at img_mounted
@@ -73,7 +74,7 @@ reg [13:0] nsect;      // total sectors, latched at mount
 // latch every mount request; one arriving during a drain must not be dropped
 reg mount_pending;
 reg [63:0] pending_size;
-reg pending_readonly;
+reg pending_readonly, pending_twiggy, load_twiggy;
 wire start_mount = state == IDLE && mount_pending && !img_mounted && !sd_ack && !wr_ack;
 always @(posedge clk_sys) begin
 	if (reset) mount_pending <= 1'b0;
@@ -81,6 +82,7 @@ always @(posedge clk_sys) begin
 		mount_pending <= 1'b1;
 		pending_size <= img_size;
 		pending_readonly <= img_readonly;
+		pending_twiggy <= twiggy;
 	end else if (start_mount) mount_pending <= 1'b0;
 end
 
@@ -93,7 +95,7 @@ localparam [23:0] SIDEDNESS_THRESHOLD = 24'd1200;
 
 wire [15:0] mdb_word = {sd_buff_dout[7:0], sd_buff_dout[15:8]}; // as staged above
 wire        mdb_wr   = capture && sector == 13'd2;
-wire dc42_valid, dc42_tags;
+wire dc42_valid, dc42_tags, dc42_twiggy;
 wire [7:0] dc42_format;
 wire [31:0] dc42_data_bytes;
 wire dc42_gcr = dc42_valid && dc42_format <= 8'd1;
@@ -161,6 +163,7 @@ dc42_header disk_header (
 	.clk(clk_sys), .clear(sniff_rst),
 	.write_word(sig_wr && sd_buff_addr < 8'd42),
 	.word_addr(sd_buff_addr), .word_data(sd_buff_dout), .file_size(loaded_size),
+	.valid_twiggy(dc42_twiggy),
 	.valid(dc42_valid), .has_tags(dc42_tags), .disk_format(dc42_format), .data_bytes(dc42_data_bytes)
 );
 
@@ -221,12 +224,12 @@ always @(posedge clk_sys) begin
 		has_tags <= 1'b0;
 	end
 	else if (state == DONE_PULSE) begin
-		is_moof  <= moof_seen;
-		is_moof_hd <= moof_hd;
-		moof_period <= moof_seen ? moof_ticks * 23'd19584 : 23'd0;
-		is_dc42 <= dc42_valid;
-		has_tags <= dc42_gcr && dc42_tags;
-		media_ds <= moof_seen ? (moof_type != 8'd1) :
+		is_moof  <= !load_twiggy && moof_seen;
+		is_moof_hd <= !load_twiggy && moof_hd;
+		moof_period <= !load_twiggy && moof_seen ? moof_ticks * 23'd19584 : 23'd0;
+		is_dc42 <= load_twiggy ? dc42_twiggy : dc42_valid;
+		has_tags <= load_twiggy ? dc42_twiggy : dc42_gcr && dc42_tags;
+		media_ds <= load_twiggy ? 1'b1 : moof_seen ? (moof_type != 8'd1) :
 		            (!mdb_ok || (vol_blocks > SIDEDNESS_THRESHOLD));
 	end
 end
@@ -242,7 +245,8 @@ always @(posedge clk_sys) begin
 		case (state)
 		IDLE: if (start_mount && pending_size != 0 && pending_size <= 64'h400000) begin
 			loaded_size      <= pending_size;
-			readonly_latched <= pending_readonly;
+			readonly_latched <= pending_readonly || pending_twiggy;
+			load_twiggy      <= pending_twiggy;
 			// whole 512-byte blocks, rounding up (a MOOF ends with a
 			// META chunk of any length); the slot holds 4 MiB
 			nsect            <= pending_size[22:9] + {13'd0, |pending_size[8:0]};
@@ -301,8 +305,9 @@ always @(posedge clk_sys) begin
 			// header checksums kept in step. A MOOF that fails the checks
 			// mounts as an empty drive
 			if ((moof_seen && moof_wp) || dc42_valid) readonly_latched <= 1'b1;
-			if (dc42_valid) loaded_size <= {32'd0, dc42_data_bytes};
-			if (moof_signature && !moof_seen) loaded_size <= 64'd0;
+			if (load_twiggy) loaded_size <= dc42_twiggy ? 64'd871424 : 64'd0;
+			else if (dc42_valid) loaded_size <= {32'd0, dc42_data_bytes};
+			else if (moof_signature && !moof_seen) loaded_size <= 64'd0;
 			state <= IDLE;
 		end
 
