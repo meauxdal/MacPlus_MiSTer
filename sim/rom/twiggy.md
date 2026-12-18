@@ -15,23 +15,51 @@ They establish neither register semantics nor execution of prototype code.
 See Smith and Howard, [Macintosh Hardware Memory Map](https://bitsavers.org/pdf/apple/mac/prototypes/1983_Twiggy/Macintosh_Hardware_Memory_Map_19830413.pdf)
 (13 April 1983), sections 5, 7 and 8. The map predates the ROMs.
 
-## Bring-up gates
+## Reproducing the ROM probe
 
-1. Identify the ROM against the [Mini vMac inventory](https://www.gryphel.com/c/mac68k/).
-   Prefer Twiggy.ROM (MD5 4f28b54a2c6d699b596a1e6072a57f58).
-   Keep Twiggy43.ROM (665d3ca849e969fdf1173b45a48499ba) separate.
-   Do not repair the first longword. Run unmodified code with no disk,
-   tracing the reset PC, overlay release, VIA PA5, IWM mode, phase writes
-   and sense reads. Locate the first repeated poll or exception before
-   changing hardware. A disk prompt or a repeatable drive poll is enough
-   to start testing the mechanism.
-2. Inspect an original MacWrite DC42 dump, retaining tags and original
-   side order. Compare logical blocks 0 and 851, boot signatures, volume
-   metadata and tag IDs against the ROM's first requested track and side.
-   A [preservation report](https://forum.winworldpc.com/discussion/8081/software-spotlight-twiggy-macos)
-   suggests a displaced boot block. Test the mapping without rewriting
-   the dump. Distinguish original images from emulator conversions.
-3. Reuse the Lisa drive at Apple-Lisa_MiSTer f904fd8 as a reference.
+From the repository root on Linux, use Python 3, GHDL with synthesis,
+Verilator 5 and a C++ toolchain. Point ROMDIR to the four 16 KiB dump
+files HIGH0B.BIN, LOW0B.BIN, HIGH1B.BIN and LOW1B.BIN. Keep the ROM,
+generated hex files and disk images private and outside version control.
+
+```sh
+out=$(mktemp -d)
+sh sim/twiggy/run.sh "$out" "$ROMDIR"
+sh sim/twiggy/run.sh "$out" "$ROMDIR" +probe "$LISA/rtl/sony_drive.sv"
+python3 sim/twiggy/inspect_disk.py "$IMAGES"/*.dc42
+```
+
+The short test interleaves the chips, verifies the Twiggy.ROM digest and
+executes from reset ($40002A) until the IWM mode write and readback.
+The long test adds the Lisa mechanism from f904fd8. Only the internal
+sense wire is overridden in simulation. Both tests run fx68k, cpu_wait,
+addrDecoder, the synthesized VIA and the Mac IWM. RAM, raster and idle
+peripherals are modeled. The PC column is the last program fetch and
+can lead the instruction being executed. Neither test mounts media.
+
+The ROM sets mode $1F following a 41-frame startup sound loop. After
+memory tests it releases the overlay and calls the probe at $4022AE.
+With PA5 and PH0 high, the driver reads status bit 7. On the stock Sony
+model it reads high and the ROM toggles PH2 for a second sample. The
+Lisa mechanism selects disk presence here, and the empty drive returned $3F.
+The ROM disabled the motor and skipped the PH2 toggle.
+
+## Disk observations
+
+All five preserved pre-release images use format $5401, 871424 bytes of
+data, 20424 bytes of tags and 996 trailing bytes. Both checksums match
+even for the files marked bad. Checksums validate the container and
+cannot recover unreadable sectors. MacWrite and MacPaint have LK at
+block 851 and $D2D7 at 853. The patched MacWrite image changes data and
+tags at blocks 850 and 1039, MacPaint at 906. Neither changes block 851.
+NewFinder&System1.7 lacks these signatures. Use MacWrite for the first
+read test and preserve the side order until the driver confirms it.
+
+## Remaining bring-up gates
+
+1. Trace a disk-present read using the same ROM. Verify PH2 behavior,
+   track calibration and side order against the first requested sector.
+2. Reuse the Lisa drive at Apple-Lisa_MiSTer f904fd8 as a reference.
    In rtl/sony_drive.sv inspect twiggy_mechanism, timing track and
    851-sector side offsets. Compare rtl/sony_gcr_encoder.sv address marks,
    tags, checksums and cell timing with the Mac driver. Lisa's tagged
@@ -43,7 +71,7 @@ See Smith and Howard, [Macintosh Hardware Memory Map](https://bitsavers.org/pdf/
    since senseInt currently derives from readDataInt[7]. Keep the Mac IWM,
    external port and HD20 routing. Verify phase stepping, head select,
    motor PWM and eject against the trace before importing Lisa behavior.
-4. Keep the image read-only. Compare a decoded boot sector and its tags
+3. Keep the image read-only. Compare a decoded boot sector and its tags
    byte for byte, then test a side change and boot to the application.
    Check stock Sony reads, MOOF and ROM switching with Twiggy disabled.
    Defer writes and additional models until these checks pass.
