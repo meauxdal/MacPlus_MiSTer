@@ -99,7 +99,7 @@ module tb_rom;
         #1;
         if (dut.twiggy !== TWIGGY) $fatal(1, "Twiggy drive on the 128K");
 `ifdef MACTWIGGY
-        // boot.rom is the Twiggy ROM, run as the 128K's stock ROM
+        // boot0.rom is the Twiggy ROM, run as the 128K's stock ROM
         load(0, 'h10000, 'h600000, 0, 0);
         read_rom('h40fffe, 'h607fff);
 `endif

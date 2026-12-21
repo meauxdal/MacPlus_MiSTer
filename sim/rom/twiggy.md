@@ -1,6 +1,6 @@
 # Twiggy Macintosh read path
 
-Build MacTwiggy.qpf. It defines MACTWIGGY, which fixes the model to the 128K, makes the internal drive a Twiggy and reads the 128K ROM from boot.rom (slot 0). Mount the disk **after** the ROM download. The regular MacPlus.qpf build has no Twiggy drive.
+Build MacTwiggy.qpf. It defines MACTWIGGY, which fixes the model to the 128K, makes the internal drive a Twiggy and reads the 128K ROM from boot0.rom (slot 0). Mount the disk **after** the ROM download. The regular MacPlus.qpf build has no Twiggy drive.
 
 ## Reproducing the tests
 

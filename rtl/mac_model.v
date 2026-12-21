@@ -77,7 +77,7 @@ module mac_model
 				configRAMSize = 2'b00;                    // 128K, soldered
 				machineType   = 1'b0;
 `ifdef MACTWIGGY
-				stockSlot     = ROM_SLOT_PLUS;            // Twiggy ROM, boot.rom
+				stockSlot     = ROM_SLOT_PLUS;            // Twiggy ROM, boot0.rom
 `else
 				stockSlot     = ROM_SLOT_64K;
 `endif

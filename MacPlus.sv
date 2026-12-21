@@ -61,7 +61,7 @@ video_freak video_freak
 `ifdef MACTWIGGY
 // MacTwiggy.qpf: a 128K with the Twiggy drive. Unlisted status bits stay 0.
 localparam CONF_STR = {
-	"MACTWIGGY;UART115200;",
+	"MacTwiggy;UART115200;",
 	"-;",
 	"S2,DC*,Twiggy disk;",
 	"O6,Disk Writes,RAM only,Save to SD;",
