@@ -76,7 +76,11 @@ module mac_model
 				romSize       = 2'b00;                    // 64K, boot2.rom
 				configRAMSize = 2'b00;                    // 128K, soldered
 				machineType   = 1'b0;
+`ifdef MACTWIGGY
+				stockSlot     = ROM_SLOT_PLUS;            // Twiggy ROM, boot.rom
+`else
 				stockSlot     = ROM_SLOT_64K;
+`endif
 				drive800k     = 1'b0;
 				scsiPresent   = 1'b0;
 				ramSoldered   = 1'b1;

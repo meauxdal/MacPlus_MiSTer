@@ -58,6 +58,33 @@ video_freak video_freak
 );
 
 `include "build_id.v" 
+`ifdef MACTWIGGY
+// MacTwiggy.qpf: a 128K with the Twiggy drive. Unlisted status bits stay 0.
+localparam CONF_STR = {
+	"MACTWIGGY;UART115200;",
+	"-;",
+	"S2,DC*,Twiggy disk;",
+	"O6,Disk Writes,RAM only,Save to SD;",
+	"-;",
+	"P1,Audio & Video;",
+	"P1-;",
+	"P1O78,Aspect ratio,Original,Full Screen,[ARC1],[ARC2];",
+	"P1OBC,Scale,Normal,V-Integer,Narrower HV-Integer,Wider HV-Integer;",
+	"P2,Advanced;",
+	"P2-;",
+	"P2F1,ROMBIN,Load ROM;",
+	"P2-;",
+	"P2SC6,NVR,PRAM image;",
+	"P2RK,Clear PRAM and reset;",
+	"P2-;",
+	"P2OMP,Mouse Speed,8,9,10,11,12,13,14,15,16,1,2,3,4,5,6,7;",
+	"-;",
+	"h2-,Changes pending;",
+	"R0,Apply and reset;",
+	"v,0;",
+	"V,v",`BUILD_DATE
+};
+`else
 localparam CONF_STR = {
 	"MACPLUS;UART115200;",
 	"-;",
@@ -99,7 +126,6 @@ localparam CONF_STR = {
 	// SE FDHD only: where the External floppy slot sits (external port or
 	// the upper internal bay)
 	"D4P2OST,FDHD Floppy 2,External,Internal,Internal (800K);",
-	"D5P2OU,128K Floppy 1,Sony,Twiggy;",
 	"P2-;",
 	// the 256 PRAM bytes, kept across core loads (PRAM image block below);
 	"P2SC6,NVR,PRAM image;",
@@ -123,6 +149,7 @@ localparam CONF_STR = {
 			// so all options will get default values on first start.
 	"V,v",`BUILD_DATE
 };
+`endif
 
 wire status_turbo = status[5];
 
@@ -169,7 +196,6 @@ reg       status_mem;
 reg [1:0] status_cpu;
 reg [2:0] status_model;
 reg [1:0] status_fdhd_drive2;
-reg       status_twiggy;
 wire      pram_hold;   // a PRAM image load holds the Mac in reset
 reg       n_reset = 0;
 always @(posedge clk_sys) begin
@@ -187,7 +213,6 @@ always @(posedge clk_sys) begin
 			status_cpu <= status[14:13];
 			status_model <= menu_model;
 			status_fdhd_drive2 <= status[29:28];
-			status_twiggy <= status[30];
 		end
 		else begin
 			n_reset <= 1;
@@ -211,6 +236,9 @@ wire [31:0] status;
 
 // Menu order -> mac_model code (0 Plus, 1 SE, 2 512K, 3 128K, 4 512Ke,
 // 5 SE FDHD)
+`ifdef MACTWIGGY
+wire [2:0] menu_model = 3'd3;
+`else
 reg [2:0] menu_model;
 always @(*) begin
 	case (status[3:1])
@@ -220,6 +248,7 @@ always @(*) begin
 		default: menu_model = status[3:1];
 	endcase
 end
+`endif
 
 wire  [1:0] buttons;
 wire [31:0] sd_lba[VDNUM];
@@ -384,10 +413,12 @@ wire [2:0] romSlot;
 wire [14:0] rom_files;
 wire custom_rom;
 wire       drive800k;
-// A saved preference must never replace the stock 128K's Sony drive.
-// Slot 4 is selected only after a successful manual ROM download.
-wire twiggy = status_twiggy && status_model == 3'd3 &&
-              romSlot == 3'd4 && configROMSize == 2'd0;
+// Only MacTwiggy.qpf has the Twiggy drive; the main core keeps Sony drives.
+`ifdef MACTWIGGY
+wire twiggy = 1'b1;
+`else
+wire twiggy = 1'b0;
+`endif
 wire       seFDHD;
 
 mac_model mac_model
@@ -645,10 +676,9 @@ wire osd_pending = (menu_model    != status_model) |
                    (status[14:13] != status_cpu)   |
                    (status[4]     != status_mem)   |
                    (menu_seFDHD && status[29:28] != status_fdhd_drive2) |
-                   (menu_model == 3'd3 && status[30] != status_twiggy) |
                    pram_mount_deferred;
 
-assign status_menumask = {10'd0, menu_model != 3'd3, ~menu_seFDHD, 1'b0, osd_pending, menu_ramSoldered, ~menu_scsiPresent};
+assign status_menumask = {11'd0, ~menu_seFDHD, 1'b0, osd_pending, menu_ramSoldered, ~menu_scsiPresent};
 			  
 //
 // Serial Ports
@@ -773,7 +803,15 @@ assign wc_ext_wr_ack  = slot3_ext_ack & ~ldr_ext_wr_req;
 
 // OSD write-protect toggle (defaults to protected/status[6]=0), ANDed per
 // drive with that drive's own latched img_readonly - see floppy_loader.v.
+// MacTwiggy: always writable (the prototype Finder needs it); Disk Writes
+// only decides whether writes reach the SD image.
+`ifdef MACTWIGGY
+wire wp_int = ldr_int_readonly;
+wire wr_int_readonly = ldr_int_readonly | ~status[6];
+`else
 wire wp_int = ~status[6] | ldr_int_readonly;
+wire wr_int_readonly = ldr_int_readonly;
+`endif
 wire wp_ext = ~status[6] | ldr_ext_readonly;
 
 wire cpu_wait_hold;  // see cpu_wait below
@@ -1263,7 +1301,7 @@ floppy_sd_writer wr_int
 	.commit_ready(wr_int_ready),
 	.commit_addr(wc_int_commit_addr + wc_int_dc42),
 
-	.readonly(ldr_int_readonly),
+	.readonly(wr_int_readonly),
 	.loader_busy(ldr_int_busy),
 	// image length in 512-byte blocks (1600 for an 800K image). A Twiggy
 	// file has 1742 whole blocks; the partial last one is never written back

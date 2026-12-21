@@ -7,6 +7,11 @@ module tb_rom;
     reg [23:0] address;
     reg [2:0] model = 0;
     always #5 clk = ~clk;
+`ifdef MACTWIGGY
+    localparam TWIGGY = 1;
+`else
+    localparam TWIGGY = 0;
+`endif
 
     // Sparse HPS writes at boundaries, through the actual download arbiter.
     task send_word(input [24:0] pos, input [24:0] base);
@@ -76,7 +81,6 @@ module tb_rom;
         dut.ac0.busPhase = 0;
         dut.ac0.extra_slot_count = 0;
         repeat (5) @(negedge clk);
-        force dut.status_twiggy = 1;
         load(0, 'h20000, 'h600000, 0, 1);
         read_rom('h400000, 'h600000);
         address = 'h420000; #1;
@@ -93,14 +97,13 @@ module tb_rom;
         // Exercise the prototype candidate with the regular 128K straps.
         model = 3;
         #1;
-        if (dut.twiggy !== 0 || dut.status_menumask[5] !== 0)
-            $fatal(1, "Stock 128K must keep Sony but allow drive selection");
+        if (dut.twiggy !== TWIGGY) $fatal(1, "Twiggy drive on the 128K");
+`ifdef MACTWIGGY
+        // boot.rom is the Twiggy ROM, run as the 128K's stock ROM
+        load(0, 'h10000, 'h600000, 0, 0);
+        read_rom('h40fffe, 'h607fff);
+`endif
         load(1, 'h10000, 'h700000, 4, 0);
-        if (dut.twiggy !== 1) $fatal(1, "128K Twiggy selection");
-        force dut.status_twiggy = 0;
-        #1;
-        if (dut.twiggy !== 0) $fatal(1, "Custom ROM without Twiggy selection");
-        force dut.status_twiggy = 1;
         // Mount metadata is retained but hidden from the wrong mechanism.
         force dut.img_mounted = 0;
         force dut.ldr_int_done = 1;
@@ -110,11 +113,7 @@ module tb_rom;
         force dut.ldr_int_is_moof = 0;
         @(negedge clk);
         force dut.ldr_int_done = 0;
-        if (dut.dsk_int_ins !== 1) $fatal(1, "Twiggy insertion");
-        force dut.status_twiggy = 0;
-        #1;
-        if (dut.dsk_int_ins !== 0) $fatal(1, "Twiggy mounted as Sony");
-        force dut.status_twiggy = 1;
+        if (dut.dsk_int_ins !== TWIGGY) $fatal(1, "Twiggy image on the wrong drive");
         if ({dut.configRAMSize, dut.machineType, dut.scsiPresent} !== 4'b0000)
             $fatal(1, "128K model straps");
         overlay = 1;
@@ -135,8 +134,7 @@ module tb_rom;
             model = i;
             load('h41, 'h100000, 'h700000, 4, 3);
             read_rom('h400000, 'h700000);
-            if (dut.twiggy !== 0 || dut.status_menumask[5] !== (i != 3))
-                $fatal(1, "Twiggy guard on model %d", i);
+            if (dut.twiggy !== TWIGGY) $fatal(1, "Twiggy drive on model %d", i);
             read_rom('h421000, 'h710800);
             read_rom('h428000, 'h714000);
             read_rom('h47fffe, 'h73ffff);

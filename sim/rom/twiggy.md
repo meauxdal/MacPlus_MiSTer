@@ -1,11 +1,6 @@
 # Twiggy Macintosh read path
 
-Use the 128K model, 68000 at 8 MHz, Advanced → 128K Floppy 1 → Twiggy
-and Load ROM. Mount Floppy 1 **after** the ROM download. Sony remains
-the default. The internal mechanism switches on reset only for a manual
-64 KiB ROM and the 128K model. The selection is explicit because stock
-and prototype ROMs have the same length. The external port stays on
-the original Sony/HD20 path.
+Build MacTwiggy.qpf. It defines MACTWIGGY, which fixes the model to the 128K, makes the internal drive a Twiggy and reads the 128K ROM from boot.rom (slot 0). Mount the disk **after** the ROM download. The regular MacPlus.qpf build has no Twiggy drive.
 
 ## Reproducing the tests
 
@@ -73,4 +68,4 @@ MacPaint have LK at physical block 851 and $D2D7 at 853. The patched
 MacWrite image changes data and tags at blocks 850 and 1039, MacPaint
 at 906. Neither changes block 851. Preserve the original side order.
 
-The disk is write-protected unless Floppy Write is on. rtl/twiggy_writer.sv decodes data fields from the write stream, copies tags and data into the image and queues both SD blocks of each region (the DC42 header offsets every sector by 84 bytes); header writes, and so formatting, are ignored. `$4022AE` reads write protect with PH0, PH2 and SEL high. The mechanism models carriage eject, with the physical eject button tied inactive. Use the OSD to replace media. Hardware timing still requires separate verification.
+The disk is always writable; Disk Writes decides whether written blocks also reach the SD image. rtl/twiggy_writer.sv decodes data fields from the write stream, copies tags and data into the image and queues both SD blocks of each region (the DC42 header offsets every sector by 84 bytes); header writes, and so formatting, are ignored. `$4022AE` reads write protect with PH0, PH2 and SEL high. The mechanism models carriage eject, with the physical eject button tied inactive. Use the OSD to replace media. Hardware timing still requires separate verification.
