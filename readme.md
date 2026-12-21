@@ -43,7 +43,7 @@ Model notes:
 
 Select **128K**, **68000**, **8MHz** and set **Advanced → 128K Floppy 1** to **Twiggy**. Use **Load ROM** to load your own 64 KiB prototype ROM. This also applies the pending settings and resets the Mac. Then mount a tagged Macintosh Twiggy Disk Copy 4.2 image in **Floppy 1**. The tested ROM has MD5 `4f28b54a2c6d699b596a1e6072a57f58`. The core checks the ROM size and selected model, so make sure you choose the right ROM.
 
-Twiggy accepts 891,932-byte images and 892,928-byte padded dumps. With **Floppy Write** on, sectors the Mac writes go back to the image, tags included; the Disk Copy header checksums are not updated. Formatting is not supported. Floppy 2 keeps its usual hardware. To return to the stock drive, select **Sony** and **Apply and reset**. Switching models clears a custom ROM. See the [simulation notes](sim/rom/twiggy.md) for verification and limitations.
+Twiggy accepts 891,932-byte images and 892,928-byte padded dumps. With **Floppy Write** on, sectors the Mac writes go back to the image, tags included; the Disk Copy header checksums are not updated, so run [tools/dc42_checksum.py](tools/dc42_checksum.py) `--fix` on the image before using it elsewhere. Formatting is not supported. Floppy 2 keeps its usual hardware. To return to the stock drive, select **Sony** and **Apply and reset**. Switching models clears a custom ROM. See the [simulation notes](sim/rom/twiggy.md) for verification and limitations.
 
 ## Alternate ROMs
 
