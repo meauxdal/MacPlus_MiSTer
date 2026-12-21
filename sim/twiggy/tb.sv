@@ -52,7 +52,8 @@ module tb;
         .dskReadData(image[disk_addr]), .dskReadAckInt(n[5:2] == 2),.clk(clk), .cep(p), .cen(m), .cen16(n[0]), .turbo(1'b0), ._reset(!reset),
         .selectIWM(iw), ._cpuRW(rw), ._cpuLDS(lds), .dataIn(dout), .cpuAddrRegHi(regno),
         .SEL(pins[5]), .driveSel(1'b1), .dataOut(idata), .insertDisk({1'b0,mounted}), .img800k(0),
-        .drive800k(0), .mediaSides(0), .moof(0), .diskTags(0), .dcdPresent(0));
+        .drive800k(0), .mediaSides(0), .moof(0), .diskTags(0), .dcdPresent(0),
+        .writeProtect(2'b11));
 
     bit prev = 1, old_overlay = 1;
     integer count = 0, events = 0;
@@ -88,7 +89,7 @@ module tb;
                                 !d.ca0 || d.ca2 || !d.diskEnableInt || idata[7] != mounted))
                 $fatal(1,"Incorrect internal Twiggy sense read");
             if (mounted && count == 16 && (regno != 14 || !idata[7] || !d.ca2))
-                $fatal(1,"Lost disk presence after phase 2 toggle");
+                $fatal(1,"Missing write protection after phase 2 toggle");
             if (!mounted && count == 15) begin
                 if (regno != 8 || !rw) $fatal(1,"ROM did not take empty-drive branch");
                 $display("PASS ROM sensed empty Twiggy and disabled motor");

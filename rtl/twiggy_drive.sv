@@ -1,6 +1,6 @@
-// Read-only Twiggy mechanism and serial drive. The two heads run in
-// opposite track order. PA5 selects the sense bank directly, but the Mac
-// driver at $401AC2 clears PA5 for header side 1 (DC42 block 851).
+// Twiggy mechanism and serial drive. The two heads run in opposite track
+// order. PA5 selects the sense bank directly, but the Mac driver at $401AC2
+// clears PA5 for header side 1 (DC42 block 851).
 module twiggy_drive (
     input wire clk, cep, cen, _reset,
     input wire selected, side, insertDisk, button,
@@ -8,9 +8,17 @@ module twiggy_drive (
     input wire [8:0] disk_pwm,
     input wire dskReadAck,
     input wire [7:0] dskReadData,
+    input wire writeReq, writeProtect,
+    input wire [7:0] writeData,
     output wire sense, diskEject, motor, act,
     output reg readTransition,
-    output reg [21:0] dskReadAddr
+    output reg [21:0] dskReadAddr,
+    output wire [21:0] dskWriteAddr,
+    output wire [15:0] dskWriteData,
+    output wire dskWriteReq,
+    input wire dskWriteAck,
+    output wire dskCommitDone,
+    output wire [21:0] dskCommitAddr
 );
     // Carriage, sense mux and eject latch adapted from Apple-Lisa_MiSTer
     // rtl/sony_drive.sv (twiggy_mechanism). Eight transitions per track.
@@ -62,9 +70,11 @@ module twiggy_drive (
         end
     end
 
-    // CAL asserts just outside track zero. Media is always protected.
+    // CAL asserts just outside track zero. $4022AE reads the disk switch,
+    // then raises PH2 and reads write protect.
     wire cal = position <= 12;
-    assign sense = selected && (ph[0] ? (side ? insertDisk : cal)
+    wire present = ph[2] ? writeProtect : insertDisk;
+    assign sense = selected && (ph[0] ? (side ? present : cal)
                                       : ph[2] ? tach : (side ? pressed : 1'b1));
     wire [8:0] distance = position - 9'd12;
     wire [5:0] cylinder = cal ? 6'd0 : position >= 372 ? 6'd45 : distance[8:3];
@@ -113,6 +123,14 @@ module twiggy_drive (
     reg [6:0] head;
     always @(posedge clk) head <= {side,track};
     wire restart = !_reset || !insertDisk || cal || position >= 380 || head != {side,track};
+
+    twiggy_writer writer (
+        .clk(clk), .reset(!_reset || !insertDisk || diskEject),
+        .ready(writeReq && selected && !writeProtect), .data(writeData),
+        .on_track(!restart), .first(first), .spt(spt),
+        .wr_addr(dskWriteAddr), .wr_data(dskWriteData), .wr_req(dskWriteReq),
+        .wr_ack(dskWriteAck), .commit(dskCommitDone), .commit_addr(dskCommitAddr)
+    );
     wire [7:0] code;
     wire sync;
     reg [3:0] divider, left;

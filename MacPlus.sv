@@ -99,7 +99,7 @@ localparam CONF_STR = {
 	// SE FDHD only: where the External floppy slot sits (external port or
 	// the upper internal bay)
 	"D4P2OST,FDHD Floppy 2,External,Internal,Internal (800K);",
-	"D5P2OU,128K Floppy 1,Sony,Twiggy (read only);",
+	"D5P2OU,128K Floppy 1,Sony,Twiggy;",
 	"P2-;",
 	// the 256 PRAM bytes, kept across core loads (PRAM image block below);
 	"P2SC6,NVR,PRAM image;",
@@ -752,8 +752,10 @@ wire        wr_int_fetch_req,  wr_ext_fetch_req;
 wire        wr_int_fetch_ack,  wr_ext_fetch_ack;
 wire        dskLoadRdEn;
 
-// per-side combined loader-or-committer request; the loader has priority
-wire [21:0] slot3_int_addr = ldr_int_wr_req ? ldr_int_wr_addr : wc_int_wr_addr;
+// per-side combined loader-or-committer request; the loader has priority.
+// Only Twiggy writes DC42 images: skip the 84-byte header, as reads do.
+wire [21:0] wc_int_dc42 = ldr_int_dc42 ? 22'd84 : 22'd0;
+wire [21:0] slot3_int_addr = ldr_int_wr_req ? ldr_int_wr_addr : wc_int_wr_addr + wc_int_dc42;
 wire        slot3_int_req  = ldr_int_wr_req | wc_int_wr_req;
 wire [15:0] slot3_int_data = ldr_int_wr_req ? ldr_int_wr_data : wc_int_wr_data;
 wire  [1:0] slot3_int_ds   = ldr_int_wr_req ? 2'b11           : wc_int_wr_ds;
@@ -1259,12 +1261,13 @@ floppy_sd_writer wr_int
 
 	.commit_done(wc_int_commit_done),
 	.commit_ready(wr_int_ready),
-	.commit_addr(wc_int_commit_addr),
+	.commit_addr(wc_int_commit_addr + wc_int_dc42),
 
 	.readonly(ldr_int_readonly),
 	.loader_busy(ldr_int_busy),
-	// image length in 512-byte blocks (1600 for an 800K image)
-	.size_blocks(ldr_int_size[22:9]),
+	// image length in 512-byte blocks (1600 for an 800K image). A Twiggy
+	// file has 1742 whole blocks; the partial last one is never written back
+	.size_blocks(twiggy ? 14'd1742 : ldr_int_size[22:9]),
 
 	// the block, read back out of SDRAM at write time
 	.fetch_addr(wr_int_fetch_addr),

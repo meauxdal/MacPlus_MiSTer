@@ -120,8 +120,11 @@ module iwm
 	wire readTransitionInt;
 	wire sonyTransition, twigTransition, twigSense;
 	wire sonyEject, sonyMotor, sonyAct, twigEject, twigMotor, twigAct;
-	wire sonyWriteReq, sonyCommitDone;
-	wire [21:0] sonyAddr, twigAddr;
+	wire sonyWriteReq, sonyCommitDone, twigWriteReq, twigCommitDone;
+	wire [21:0] sonyAddr, twigAddr, sonyWriteAddr, twigWriteAddr;
+	wire [21:0] sonyCommitAddr, twigCommitAddr;
+	wire [15:0] sonyWriteData, twigWriteData;
+	wire  [1:0] sonyWriteDs;
 	wire internalSelected = diskEnableInt && driveSel && !selectExternalDrive;
 
 	// Twiggy presents sense and read pulses on separate pins.
@@ -131,8 +134,12 @@ module iwm
 	assign diskMotor[0] = twiggy ? twigMotor : sonyMotor;
 	assign diskAct[0] = twiggy ? twigAct : sonyAct;
 	assign dskReadAddrInt = twiggy ? twigAddr : sonyAddr;
-	assign dskWriteReqInt = !twiggy && sonyWriteReq;
-	assign dskCommitDoneInt = !twiggy && sonyCommitDone;
+	assign dskWriteReqInt = twiggy ? twigWriteReq : sonyWriteReq;
+	assign dskWriteAddrInt = twiggy ? twigWriteAddr : sonyWriteAddr;
+	assign dskWriteDataInt = twiggy ? twigWriteData : sonyWriteData;
+	assign dskWriteDsInt = twiggy ? 2'b11 : sonyWriteDs;
+	assign dskCommitDoneInt = twiggy ? twigCommitDone : sonyCommitDone;
+	assign dskCommitAddrInt = twiggy ? twigCommitAddr : sonyCommitAddr;
 	wire newByteReadyExt;
 	wire [7:0] readDataExt;
 	wire readTransitionExt;
@@ -194,7 +201,11 @@ module iwm
 		.insertDisk(insertDisk[0] && twiggy), .button(1'b0), .disk_pwm(disk_pwm),
 		.sense(twigSense), .readTransition(twigTransition),
 		.diskEject(twigEject), .motor(twigMotor), .act(twigAct),
-		.dskReadAddr(twigAddr), .dskReadAck(dskReadAckInt), .dskReadData(dskReadData)
+		.dskReadAddr(twigAddr), .dskReadAck(dskReadAckInt), .dskReadData(dskReadData),
+		.writeReq(writeReqInt), .writeData(writeLoadByte), .writeProtect(writeProtect[0]),
+		.dskWriteAddr(twigWriteAddr), .dskWriteData(twigWriteData),
+		.dskWriteReq(twigWriteReq), .dskWriteAck(dskWriteAckInt),
+		.dskCommitDone(twigCommitDone), .dskCommitAddr(twigCommitAddr)
 	);
 
 	floppy floppyInt
@@ -239,14 +250,14 @@ module iwm
 		.writeMode(q7),
 		.writeCell(writeCellInt),
 		.writeBit(writeCellBit),
-		.dskWriteAddr(dskWriteAddrInt),
-		.dskWriteData(dskWriteDataInt),
-		.dskWriteDs(dskWriteDsInt),
+		.dskWriteAddr(sonyWriteAddr),
+		.dskWriteData(sonyWriteData),
+		.dskWriteDs(sonyWriteDs),
 		.dskWriteReq(sonyWriteReq),
 		.dskWriteAck(dskWriteAckInt),
 
 		.dskCommitDone(sonyCommitDone),
-		.dskCommitAddr(dskCommitAddrInt)
+		.dskCommitAddr(sonyCommitAddr)
 	);
 
 	floppy floppyExt

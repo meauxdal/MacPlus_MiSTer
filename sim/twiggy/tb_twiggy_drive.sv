@@ -1,6 +1,6 @@
 // Traverse the carriage in both directions using only drive pins.
 module tb_twiggy_drive;
-    bit clk, reset_n, side, inserted;
+    bit clk, reset_n, side, inserted, protect = 1;
     bit selected = 1;
     reg [3:0] ph;
     wire sense, eject;
@@ -9,7 +9,9 @@ module tb_twiggy_drive;
     twiggy_drive dut(.clk(clk), .cep(1'b1), .cen(1'b1), ._reset(reset_n),
         .selected(selected), .side(side), .insertDisk(inserted), .button(1'b0),
         .ph(ph), .disk_pwm(9'd200), .dskReadAck(1'b1), .dskReadData(8'h00),
-        .dskReadAddr(addr), .sense(sense), .diskEject(eject));
+        .dskReadAddr(addr), .sense(sense), .diskEject(eject),
+        .writeReq(1'b0), .writeProtect(protect), .writeData(8'h00),
+        .dskWriteAck(1'b0));
 
     integer phase = 0;
     task step(input integer direction);
@@ -40,10 +42,17 @@ module tb_twiggy_drive;
         inserted = 1;
         #1;
         if (sense !== 1) $fatal(1,"Missing disk");
+        ph = 5;
+        #1;
+        if (sense !== 1) $fatal(1,"Missing write protection");
+        protect = 0;
+        #1;
+        if (sense !== 0) $fatal(1,"Writable disk reads protected");
         side = 0;
         ph = 0;
         #1;
-        if (sense !== 1) $fatal(1,"Missing write protection");
+        if (sense !== 1) $fatal(1,"Idle sense not high");
+        @(negedge clk);
         step(0);
         repeat (4) step(-1);
         if (sense !== 1) $fatal(1,"CAL did not assert");

@@ -73,7 +73,4 @@ MacPaint have LK at physical block 851 and $D2D7 at 853. The patched
 MacWrite image changes data and tags at blocks 850 and 1039, MacPaint
 at 906. Neither changes block 851. Preserve the original side order.
 
-The disk is always write-protected. The mechanism models carriage
-eject, with the physical eject button tied inactive. Use the OSD to
-replace media. Hardware timing and running a complete application
-still require separate verification.
+The disk is write-protected unless Floppy Write is on. rtl/twiggy_writer.sv decodes data fields from the write stream, copies tags and data into the image and queues both SD blocks of each region (the DC42 header offsets every sector by 84 bytes); header writes, and so formatting, are ignored. `$4022AE` reads write protect with PH0, PH2 and SEL high. The mechanism models carriage eject, with the physical eject button tied inactive. Use the OSD to replace media. Hardware timing still requires separate verification.

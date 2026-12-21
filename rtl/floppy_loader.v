@@ -245,7 +245,7 @@ always @(posedge clk_sys) begin
 		case (state)
 		IDLE: if (start_mount && pending_size != 0 && pending_size <= 64'h400000) begin
 			loaded_size      <= pending_size;
-			readonly_latched <= pending_readonly || pending_twiggy;
+			readonly_latched <= pending_readonly;
 			load_twiggy      <= pending_twiggy;
 			// whole 512-byte blocks, rounding up (a MOOF ends with a
 			// META chunk of any length); the slot holds 4 MiB

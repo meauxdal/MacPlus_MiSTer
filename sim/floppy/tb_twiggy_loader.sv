@@ -58,7 +58,7 @@ module tb_twiggy_loader;
             if(written != (short_test ? 512 : (bytes+511)/512*512) ||
                loaded_size !== expected || dc42 !== expect_dc42 ||
                tags !== expect_dc42 || moof !== 0 ||
-               readonly !== (mode || expect_dc42))
+               readonly !== (mode ? dut.dc42_valid : expect_dc42))
                 $fatal(1,"mode %b size %d result %d DC42 %b tags %b RO %b",
                        mode,bytes,loaded_size,dc42,tags,readonly);
         end
