@@ -729,8 +729,8 @@ end
 	/* Latches close when an enabled IP bit is set and latches
 	 * are currently open
 	 */
-	assign do_latch_a = latch_open_a & (dcd_ip_a | cts_ip_a  /* | cts... */);
-	assign do_latch_b = latch_open_b & (dcd_ip_b /* | cts... */);
+	assign do_latch_a = latch_open_a & wr1_a[0] & (dcd_ip_a | cts_ip_a  /* | cts... */);
+	assign do_latch_b = latch_open_b & wr1_b[0] & (dcd_ip_b /* | cts... */);
 
 	/* "Master" interrupt, set when latch close & WR1[0] is set */
 	always@(posedge clk or posedge reset) begin
