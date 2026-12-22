@@ -64,7 +64,10 @@ localparam CONF_STR = {
 	"MacTwiggy;UART115200;",
 	"-;",
 	"S2,DC*,Twiggy disk;",
-	"O6,Disk Writes,RAM only,Save to SD;",
+	// writes stay in SDRAM until saved (rtl/twiggy_save.sv)
+	"d5R9,Save disk to SD;",
+	"O6,Autosave,Off,On;",
+	"h5-,Unsaved disk changes;",
 	"-;",
 	"P1,Audio & Video;",
 	"P1-;",
@@ -678,7 +681,8 @@ wire osd_pending = (menu_model    != status_model) |
                    (menu_seFDHD && status[29:28] != status_fdhd_drive2) |
                    pram_mount_deferred;
 
-assign status_menumask = {11'd0, ~menu_seFDHD, 1'b0, osd_pending, menu_ramSoldered, ~menu_scsiPresent};
+wire twiggy_unsaved;
+assign status_menumask = {10'd0, twiggy_unsaved, ~menu_seFDHD, 1'b0, osd_pending, menu_ramSoldered, ~menu_scsiPresent};
 			  
 //
 // Serial Ports
@@ -803,14 +807,12 @@ assign wc_ext_wr_ack  = slot3_ext_ack & ~ldr_ext_wr_req;
 
 // OSD write-protect toggle (defaults to protected/status[6]=0), ANDed per
 // drive with that drive's own latched img_readonly - see floppy_loader.v.
-// MacTwiggy: always writable (the prototype Finder needs it); Disk Writes
-// only decides whether writes reach the SD image.
+// MacTwiggy: always writable (the prototype Finder needs it); twiggy_save
+// decides what reaches the SD image.
 `ifdef MACTWIGGY
-wire wp_int = ldr_int_readonly;
-wire wr_int_readonly = ldr_int_readonly | ~status[6];
+wire wp_int = 1'b0;
 `else
 wire wp_int = ~status[6] | ldr_int_readonly;
-wire wr_int_readonly = ldr_int_readonly;
 `endif
 wire wp_ext = ~status[6] | ldr_ext_readonly;
 
@@ -1290,6 +1292,33 @@ floppy_loader ldr_ext
 	.busy(ldr_ext_busy)
 );
 
+wire        wr_int_commit;
+wire [21:0] wr_int_commit_addr;
+wire [21:0] wc_int_image_addr = wc_int_commit_addr + wc_int_dc42;
+`ifdef MACTWIGGY
+assign wr_int_commit_addr[21:20] = 2'd0;
+assign wr_int_commit_addr[8:0]   = 9'd0;
+twiggy_save twiggy_save
+(
+	.clk(clk_sys),
+	.reset(!pll_locked),
+	.img_mounted(img_mounted[2]),
+	.readonly(ldr_int_readonly),
+	.save(status[9]),
+	.autosave(status[6]),
+	.commit(wc_int_commit_done),
+	.commit_block(wc_int_image_addr[19:9]),
+	.ready(wr_int_ready),
+	.flush(wr_int_commit),
+	.flush_block(wr_int_commit_addr[19:9]),
+	.unsaved(twiggy_unsaved)
+);
+`else
+assign wr_int_commit      = wc_int_commit_done;
+assign wr_int_commit_addr = wc_int_image_addr;
+assign twiggy_unsaved     = 1'b0;
+`endif
+
 floppy_sd_writer wr_int
 (
 	.clk(clk_sys),
@@ -1297,11 +1326,11 @@ floppy_sd_writer wr_int
 
 	.img_mounted(img_mounted[2]),
 
-	.commit_done(wc_int_commit_done),
+	.commit_done(wr_int_commit),
 	.commit_ready(wr_int_ready),
-	.commit_addr(wc_int_commit_addr + wc_int_dc42),
+	.commit_addr(wr_int_commit_addr),
 
-	.readonly(wr_int_readonly),
+	.readonly(ldr_int_readonly),
 	.loader_busy(ldr_int_busy),
 	// image length in 512-byte blocks (1600 for an 800K image). A Twiggy
 	// file has 1742 whole blocks; the partial last one is never written back
