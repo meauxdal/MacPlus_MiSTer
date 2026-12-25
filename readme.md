@@ -8,7 +8,7 @@ I've tried to optimize the code by converting to synchronous style and fixing so
 
 * Copy the [*.rbf](https://github.com/MiSTer-devel/MacPlus_MiSTer/tree/master/releases) onto the root of SD card
 * Copy the ROM files to the MacPlus folder: boot0.rom (Plus and 512Ke), boot1.rom (SE), boot2.rom (128K and 512K) and boot3.rom (SE FDHD). They are not included here; the MiSTer BIOS database provides them (enable it in update_all), and the tables below list each file's checksum
-* Copy disk images in raw, Disk Copy 4.2 or MOOF format to the MacPlus folder.
+* Copy disk images in raw, Disk Copy 4.2 or MOOF format to the MacPlus folder. A System 6.0.5 boot disk, [Disk605.dsk](media/Disk605.dsk), is in the media folder
 
 After a few seconds, the floppy disk icon should appear. Open the on-screen display using the F12 key and select a disk image. If a bootable system is found on disk, a smiling Mac icon will appear. MacPlus will then begin booting into the desktop.
 
@@ -65,7 +65,7 @@ Floppy disk images are writable when "Floppy Write" is set to On (the default is
 
 Floppy disk images cannot be loaded while the Mac accesses a floppy disk. Thus, it's recommended to wait for the desktop to appear until a second floppy can be inserted. Before loading a different disk image, it's recommended to eject the previously inserted disk image from within the OS.
 
-Official system disk images are available from an archived Apple support page [here](https://web.archive.org/web/20141025043714/http://www.info.apple.com/support/oldersoftwarelist.html). Under Linux these can be converted into the desired dsk format using [Linux StuffIt](http://web.archive.org/web/20060205025441/http://www.stuffit.com/downloads/files/stuffit520.611linux-i386.tar.gz), unar, and [dc2dsk](http://www.bigmessowires.com/dc2dsk.c), in that order.
+Official system disk images are available from an archived Apple support page [here](https://web.archive.org/web/20141025043714/http://www.info.apple.com/support/oldersoftwarelist.html). Under Linux these can be converted into the desired dsk format using [Linux StuffIt](http://web.archive.org/web/20060205025441/http://www.stuffit.com/downloads/files/stuffit520.611linux-i386.tar.gz), unar, and [dc2dsk](http://www.bigmessowires.com/dc2dsk.c), in that order. A shell script has been provided for convenience at [tools/bin2dsk.sh](tools/bin2dsk.sh).
 
 ## Hard disk support
 
@@ -74,6 +74,8 @@ The MacPlus core supports SCSI hard drive images up to 2GB (HFS) in size, with a
 Two SCSI hard disks are supported, at SCSI IDs 6 and 5. The images to be used are selected from the "HDD (SCSI ID 6)" and "HDD (SCSI ID 5)" entries in the on-screen display (.img or .vhd). Copy the boot.vhd to MacPlus folder and it will be automatically mounted at start. The format of the disk image is the same as the one used by the SCSI2SD project, documented [here](http://www.codesrc.com/mediawiki/index.php?title=HFSFromScratch).
 
 It has been tested that System 6.0.8 can format the SCSI disk, as well as doing a full installation from floppy disk to the harddisk. However, keep in mind the core is an early work in progress and expect data loss when working with HDD images.
+
+A matching harddisk image file is [media/empty_hdd.zip](media/empty_hdd.zip). This is a 20MB harddisk image with correct partitioning information and a basic SCSI driver installed. The data partition itself is empty and unformatted. After booting the Mac will thus ask whether the disk is to be initialized. Saying yes and giving the disk a name will result in a usable file system. You don't need to use the Setup tool to format this disk as it is already formatted, but you can format it if you want to. This has only been tested with System 6.0.8.
 
 A tool to create harddisk images (with working SCSI driver and partition table) is available [here](https://diskjockey.onegeekarmy.eu/).
 
