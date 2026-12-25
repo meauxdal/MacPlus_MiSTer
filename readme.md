@@ -41,7 +41,7 @@ Model notes:
 
 ### Experimental Twiggy Macintosh
 
-The Twiggy prototype has its own core, **MacTwiggy** (built from `MacTwiggy.qpf`), so the regular core keeps its Sony drives. It always runs as a 128K with a 68000 at 8MHz. Put your 64 KiB prototype ROM in `games/MacTwiggy/boot0.rom`, or use **Advanced → Load ROM**, then mount a tagged Macintosh Twiggy Disk Copy 4.2 image as **Twiggy disk**. The tested ROM has MD5 `4f28b54a2c6d699b596a1e6072a57f58`.
+The Twiggy prototype has its own core, **MacTwiggy** (built from `MacTwiggy.qpf`), so the regular core keeps its Sony drives. It always runs as a 128K with a 68000 at 8MHz. Put your 64 KiB prototype ROM in `games/MacTwiggy/boot0.rom`, or use **Advanced → Load ROM**, then mount a tagged Macintosh Twiggy Disk Copy 4.2 image as **Twiggy disk**. The tested ROM is 4.3T, MD5 `e4faf3ecb169b875a1e66abbd5306b52`, which reads the prototype disks as they are.
 
 Twiggy accepts 891,932-byte images and 892,928-byte padded dumps. The disk is always writable, but writes stay in memory until you choose **Save disk to SD**. The menu shows **Unsaved disk changes** while there is something to save. Mounting an image, reloading the core or powering off discards unsaved changes; to go back to the file after a crash, mount it again. **Autosave** writes every change to the image as it happens, at your own risk: a crash can then damage the file. A read-only file runs normally but cannot be saved. Saved sectors include their tags; the Disk Copy header checksums are not updated, so run [tools/dc42_checksum.py](tools/dc42_checksum.py) `--fix` on the image before using it elsewhere. Formatting is not supported. See the [simulation notes](sim/rom/twiggy.md) for verification and limitations.
 
