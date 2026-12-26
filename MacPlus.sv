@@ -408,7 +408,9 @@ always @(posedge clk_sys) begin
 	end
 end
 
-tv525_pipeline #(.FILTER_ENABLE(1), .SOURCE_WIDTH(512), .SOURCE_HEIGHT(342)) crt_tv (
+// Leave SOURCE_WIDTH/HEIGHT unset: fixing them removes registers that
+// tv525_constraints.tcl looks up, and the fitter then stops.
+tv525_pipeline #(.FILTER_ENABLE(1)) crt_tv (
 	.clk_source(clk_sys), .source_reset(!n_reset), .source_ce(clk16_en_p),
 	.source_de(vid_de), .source_line(tv_source_line), .source_frame(tv_source_frame),
 	.source_width(10'd512), .source_height(9'd342),
