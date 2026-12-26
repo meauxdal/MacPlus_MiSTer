@@ -28,7 +28,7 @@ del /s *.cmp
 del /s *.sip
 del /s *.spd
 del /s *.bsf
-del /s *.f
+del *.f
 del /s *.sopcinfo
 del /s *.xml
 del *.cdf

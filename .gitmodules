@@ -1,0 +1,3 @@
+[submodule "rtl/TV525"]
+	path = rtl/TV525
+	url = https://github.com/meauxdal/TV525.git
