@@ -149,6 +149,12 @@ module scc
 	 */
 	reg wr_data_a;
 	reg wr_data_b;
+	reg [7:0] tx_buf_a;
+	reg tx_full_a = 0;
+	reg tx_done_a = 0;
+	/* cs spans several cen, take each data write once */
+	wire tx_wr_a = cen & cs & we & (rs == 2'b11) & ~tx_done_a;
+	always@(posedge clk) tx_done_a <= cs & (tx_done_a | tx_wr_a);
 	
 	reg rx_wr_a_latch;
 	reg rx_first_a=1;
@@ -161,7 +167,13 @@ module scc
 	
 		wr_data_a<=0;
 		wr_data_b<=0;
+		if (tx_full_a && !tx_busy_a && !wr_data_a) begin
+			tx_data_a <= tx_buf_a;
+			wr_data_a <= 1;
+			tx_full_a <= 0;
+		end
 		if (reset) begin
+			tx_full_a <= 0;
 		  rindex_latch <= 0;
 			//data_a <= 0;
 			tx_data_a<=0;
@@ -189,8 +201,10 @@ module scc
 				if (we) begin
 					if (rs[0]) begin 
 						//data_a <= wdata;
-						tx_data_a <= wdata;
-						wr_data_a<=1;
+						if (tx_wr_a) begin
+							tx_buf_a <= wdata;
+							tx_full_a <= 1;
+						end
 					end
 					else
 						begin
@@ -495,7 +509,7 @@ module scc
 			 1'b0, /* Sync/Hunt */
 			 wr15_a[3] ? dcd_latch_a : dcd_a, /* DCD */
 			 //1'b1, /*TX EMPTY */
-			 ~tx_busy_a, /* Tx Empty */
+			 ~tx_full_a, /* Tx Empty */
 			 1'b0, /* Zero Count */
 			 rx_wr_a_latch  /* Rx Available */
 			 };
@@ -517,7 +531,7 @@ module scc
 			 1'b0, /* Residue code 0 */
 			 1'b1, /* Residue code 1 */
 			 1'b1, /* Residue code 2 */
-			 ~tx_busy_a  /* All sent */
+			 ~(tx_busy_a | tx_full_a)  /* All sent */
 			 };
 	
 	assign rr1_b = { 1'b0, /* End of frame */
@@ -606,7 +620,6 @@ module scc
 
 reg tx_fin_pre;
 reg tx_ip;
-reg tx_mip;
 
 /*
 reg tx_ie;
@@ -621,26 +634,22 @@ end
 always @(posedge clk) begin
 	if (reset) begin
       tx_ip<=0;
-      tx_mip<=0;
 	end
 	else begin
       tx_fin_pre<=tx_busy_a;
 		 
 		if (wr5_a[3] &  wr1_a[1] & tx_busy_a & ~tx_fin_pre) begin
-			tx_ip<=~tx_mip;
-			tx_mip<=0;
+			tx_ip<=1;
 		end
 		if (wreg_a & (rindex == 0) & (wdata[5:3] == 3'b111)) begin
 			tx_ip<=0;
 		end
 		if (wreg_a & (rindex == 0) & (wdata[5:3] == 3'b101)) begin
-          // If CIP=1, inhibit generation of next TX interrupt
-          // Actually, "Reset TxInt pend." clears current interrupt
-          tx_mip<= ~tx_ip;
           tx_ip<=0;
 		end
+		if (tx_wr_a)
+			tx_ip<=0;
 		if (wr5_a[3]==0)begin
-			tx_mip<=0;
 			tx_ip<=0;
 		end
 	end	
@@ -941,7 +950,8 @@ txuart txuart_a
 	.o_uart_tx(txd), 
 	.o_busy(tx_busy_a)); // TODO -- do we need this busy line?? probably 
 
-	wire cts_a = ~tx_busy_a;
+	// The Mac reads 1 as "wait"; the host is always ready.
+	wire cts_a = 1'b0;
 	
 	// RTS and CTS are active low
 	assign rts = rx_wr_a_latch;
